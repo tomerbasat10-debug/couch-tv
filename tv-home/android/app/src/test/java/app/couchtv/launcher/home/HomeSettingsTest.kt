@@ -1,0 +1,122 @@
+package app.couchtv.launcher.home
+
+import android.app.Application
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class HomeSettingsTest {
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+
+    @Before fun clean() {
+        ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences("home", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun page(key: String, value: String) =
+        ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString(key, value).commit()
+
+    private fun config(json: String) =
+        ctx.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("config", json).commit()
+
+    private fun st(s: String) = page("tvhome.settings", """{"s":$s,"updated":1,"pending":false}""")
+
+    @Test fun readsClock24FromConfigWhenNoSt() {
+        config("""{"home":{"clock":"24h"}}""")
+        assertTrue(HomeSettings.read(ctx).clock24)
+    }
+
+    @Test fun stOverridesConfig() {
+        config("""{"home":{"clock":"24h"}}""")
+        st("""{"clock":"12h"}""")
+        assertFalse(HomeSettings.read(ctx).clock24)
+    }
+
+    @Test fun missingOrCorruptSettingsGiveDefaults() {
+        assertEquals(HomeSettings.DEFAULT, HomeSettings.read(ctx))
+        page("tvhome.settings", """{"s": []}""")
+        assertEquals(HomeSettings.DEFAULT, HomeSettings.read(ctx))
+        page("tvhome.settings", "\"not json\"")
+        assertEquals(HomeSettings.DEFAULT, HomeSettings.read(ctx))
+        page("tvhome.settings", "not json")
+        config("{{{ nope")
+        assertEquals(HomeSettings.DEFAULT, HomeSettings.read(ctx))
+        assertTrue(HomeSettings.dockOrder(ctx).isEmpty())
+        assertTrue(HomeSettings.people(ctx).isEmpty())
+        assertNull(HomeSettings.who(ctx))
+    }
+
+    @Test fun quickDropsJsOnlyButtons() {
+        // app.js ids: sleep, picture, look, ..., input, screensaver, screen_off
+        st("""{"quick":["sleep","look","picture","input"]}""")
+        assertEquals(listOf(Quick.SLEEP, Quick.INPUTS), HomeSettings.read(ctx).quick)
+        st("""{"quick":["screen_off","screensaver","sleep","sleep"]}""")
+        assertEquals(listOf(Quick.SCREEN_OFF, Quick.SCREENSAVER, Quick.SLEEP), HomeSettings.read(ctx).quick)
+    }
+
+    @Test fun quickFallsBackToTheTvInConfig() {
+        config("""{"default_tv":"a","tvs":[{"id":"a","quick":["input","sleep"]}]}""")
+        assertEquals(listOf(Quick.INPUTS, Quick.SLEEP), HomeSettings.read(ctx).quick)
+    }
+
+    @Test fun aerialsIsDefaultBackground() {
+        assertEquals(Background.AERIALS, HomeSettings.read(ctx).background)
+        st("""{"background":"silk"}""")
+        assertEquals(Background.SILK, HomeSettings.read(ctx).background)
+        st("""{"background":"whatever"}""")
+        assertEquals(Background.AERIALS, HomeSettings.read(ctx).background)
+    }
+
+    @Test fun shabbatOffUnlessChosen() {
+        var s = HomeSettings.read(ctx)
+        assertFalse(s.shabbat)
+        assertTrue(s.shabbatLook)
+        config("""{"home":{"shabbat":true,"shabbat_look":false}}""")
+        s = HomeSettings.read(ctx)
+        assertTrue(s.shabbat); assertFalse(s.shabbatLook)
+        st("""{"shabbat":false,"shabbat_look":true}""")
+        s = HomeSettings.read(ctx)
+        assertFalse(s.shabbat); assertTrue(s.shabbatLook)
+    }
+
+    @Test fun hiddenLanguageAndWeather() {
+        config("""{"home":{"hide_packages":["a.b"],"language":"he"},"weather":{"lat":1.5,"lon":2.5,"place":"Sydney","timezone":"Australia/Sydney"}}""")
+        var s = HomeSettings.read(ctx)
+        assertEquals(setOf("a.b"), s.hidden)
+        assertEquals("he", s.language)
+        assertEquals(Place(1.5, 2.5, "Sydney", "Australia/Sydney"), s.weather)
+        st("""{"hidden_apps":["c.d"],"lang":"en","place":{"lat":3,"lon":4,"name":"Haifa","area":"IL","timezone":"Asia/Jerusalem"}}""")
+        s = HomeSettings.read(ctx)
+        assertEquals(setOf("a.b", "c.d"), s.hidden)
+        assertEquals("en", s.language)
+        assertEquals(Place(3.0, 4.0, "Haifa, IL", "Asia/Jerusalem"), s.weather)
+    }
+
+    @Test fun dockOrderAndPeopleRead() {
+        page("tvhome.order.tv", """{"line":1,"packages":["x.y","z.w"],"pending":false}""")
+        assertEquals(listOf("x.y", "z.w"), HomeSettings.dockOrder(ctx))
+        page("tvhome.people.list", """{"people":[{"id":"p1","name":"Tomer"},{"id":"p2","name":"Ann"}],"pending":true}""")
+        assertEquals(listOf("Tomer", "Ann"), HomeSettings.people(ctx))
+    }
+
+    @Test fun peopleFallBackToConfig() {
+        config("""{"people":[{"id":"p1","name":"Ann"}]}""")
+        assertEquals(listOf("Ann"), HomeSettings.people(ctx))
+    }
+
+    @Test fun whoRoundTrips() {
+        assertNull(HomeSettings.who(ctx))
+        HomeSettings.setWho(ctx, "Ann")
+        assertEquals("Ann", HomeSettings.who(ctx))
+    }
+}
