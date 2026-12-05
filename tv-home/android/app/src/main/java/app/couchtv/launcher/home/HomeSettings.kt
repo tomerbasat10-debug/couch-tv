@@ -120,11 +120,34 @@ data class HomeSettings(
         fun dockOrder(c: Context): List<String> =
             runCatching { strings(pageObj(c, "tvhome.order.tv")?.optJSONArray("packages")) }.getOrDefault(emptyList())
 
-        /** People's names: the list kept on this TV (tvhome.people.list {"people": [{id, name}]}), else config.json's people. */
-        fun people(c: Context): List<String> = runCatching {
-            val kept = pageObj(c, "tvhome.people.list")?.optJSONArray("people")
-            val arr = kept ?: config(c).optJSONArray("people")
-            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { nonEmpty(arr.optJSONObject(it), "name") }
+        /** MainActivity.alone(): no bridge saved by apply.sh and none built in (option A). */
+        private fun isAlone(c: Context): Boolean = runCatching {
+            c.getSharedPreferences(HOME, Context.MODE_PRIVATE).getString("bridge", null) == null &&
+                app.couchtv.launcher.BuildConfig.BRIDGES.isEmpty()
+        }.getOrDefault(true)
+
+        /**
+         * People's names, in the web's precedence (app.js ~1149): config.json's people, unless the list kept on
+         * this TV (tvhome.people.list) is pending or there is no bridge (alone). Then tvhome.people.order
+         * reorders them, always when alone, else only while pending (localPeopleOrder).
+         */
+        fun people(c: Context, alone: Boolean = isAlone(c)): List<String> = runCatching {
+            val kept = pageObj(c, "tvhome.people.list")
+            val keptArr = kept?.optJSONArray("people")
+            val arr = if (keptArr != null && (kept.optBoolean("pending", false) || alone)) keptArr
+            else config(c).optJSONArray("people") ?: keptArr
+            val list = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
+                val o = arr.optJSONObject(it) ?: return@mapNotNull null
+                val name = nonEmpty(o, "name") ?: return@mapNotNull null
+                (o.opt("id") as? String ?: name) to name
+            }
+            val lo = pageObj(c, "tvhome.people.order")
+            val ids = if (lo != null && (alone || lo.optBoolean("pending", false))) strings(lo.optJSONArray("ids")) else emptyList()
+            val ordered = if (ids.isEmpty()) list else {
+                val by = list.toMap()
+                ids.filter { by.containsKey(it) }.map { it to by.getValue(it) } + list.filter { it.first !in ids }
+            }
+            ordered.map { it.second }
         }.getOrDefault(emptyList())
 
         /** Who is watching: tvhome.who is a plain name (the web keeps the same plain string in localStorage). */

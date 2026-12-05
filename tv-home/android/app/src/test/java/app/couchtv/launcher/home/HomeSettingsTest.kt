@@ -102,16 +102,41 @@ class HomeSettingsTest {
         assertEquals(Place(3.0, 4.0, "Haifa, IL", "Asia/Jerusalem"), s.weather)
     }
 
-    @Test fun dockOrderAndPeopleRead() {
+    @Test fun dockOrderRead() {
         page("tvhome.order.tv", """{"line":1,"packages":["x.y","z.w"],"pending":false}""")
         assertEquals(listOf("x.y", "z.w"), HomeSettings.dockOrder(ctx))
-        page("tvhome.people.list", """{"people":[{"id":"p1","name":"Tomer"},{"id":"p2","name":"Ann"}],"pending":true}""")
-        assertEquals(listOf("Tomer", "Ann"), HomeSettings.people(ctx))
     }
 
-    @Test fun peopleFallBackToConfig() {
-        config("""{"people":[{"id":"p1","name":"Ann"}]}""")
-        assertEquals(listOf("Ann"), HomeSettings.people(ctx))
+    private val kept = """{"people":[{"id":"p1","name":"Tomer"},{"id":"p2","name":"Ann"}],"pending":%s}"""
+    private val cfgPeople = """{"people":[{"id":"p1","name":"Ann"},{"id":"p2","name":"Bob"}]}"""
+
+    @Test fun pendingKeptListWins() {
+        page("tvhome.people.list", kept.format("true")); config(cfgPeople)
+        assertEquals(listOf("Tomer", "Ann"), HomeSettings.people(ctx, alone = false))
+    }
+
+    @Test fun withABridgeANonPendingKeptListLosesToConfig() {
+        page("tvhome.people.list", kept.format("false")); config(cfgPeople)
+        assertEquals(listOf("Ann", "Bob"), HomeSettings.people(ctx, alone = false))
+    }
+
+    @Test fun aloneTheKeptListWins() {
+        page("tvhome.people.list", kept.format("false")); config(cfgPeople)
+        assertEquals(listOf("Tomer", "Ann"), HomeSettings.people(ctx, alone = true))
+    }
+
+    @Test fun peopleFallBackToConfigWhenNothingKept() {
+        config(cfgPeople)
+        assertEquals(listOf("Ann", "Bob"), HomeSettings.people(ctx, alone = true))
+    }
+
+    @Test fun peopleOrderReorders() {
+        config(cfgPeople)
+        page("tvhome.people.order", """{"ids":["p2","p1"],"pending":true}""")
+        assertEquals(listOf("Bob", "Ann"), HomeSettings.people(ctx, alone = false))
+        page("tvhome.people.order", """{"ids":["p2"],"pending":false}""")
+        assertEquals(listOf("Ann", "Bob"), HomeSettings.people(ctx, alone = false))   // bridge has it: ignored
+        assertEquals(listOf("Bob", "Ann"), HomeSettings.people(ctx, alone = true))    // alone: always
     }
 
     @Test fun whoRoundTrips() {
