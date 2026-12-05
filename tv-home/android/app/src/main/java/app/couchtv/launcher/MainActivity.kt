@@ -1,6 +1,7 @@
 package app.couchtv.launcher
 
 import android.app.Activity
+import app.couchtv.launcher.home.HomeData
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -264,8 +265,8 @@ class MainActivity : Activity() {
                 if (!reachable(base)) main.post { if (resumed && !offline) { showOffline(); later(OFFLINE_RETRY_MS) } }
             }
         } else if (offline || fallback != null) connect()
-        if (appCache == null) io.execute { warmApps() }   // otherwise the package receiver below keeps the list fresh
-        io.execute { watchNextCache = readWatchNext().toString() }   // off the page's thread: TV.watchNext() answers from here
+        if (!HomeData.hasAppCache()) io.execute { warmApps() }   // otherwise the package receiver below keeps the list fresh
+        io.execute { watchNextCache = HomeData.readWatchNext(this).toString() }   // off the page's thread: TV.watchNext() answers from here
         Updater.resumed(this)   // the daily look for a new release (Home settings, Updates)
         // Some TVs (a Hisense Google TV) stop the on-TV app (option C) in standby and refuse
         // to restart it by themselves. Its BootReceiver is exported and starts its server on any
@@ -903,18 +904,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun dailyBingPhoto(): String = bingDailyPhoto.current()
         @JavascriptInterface
-        fun apps(): String {
-            val out = JSONArray()
-            for ((ri, label) in appList()) {
-                val ai = ri.activityInfo
-                out.put(JSONObject().apply {
-                    put("package", ai.packageName)
-                    put("label", label)
-                    put("hasBanner", ai.banner != 0 || ai.applicationInfo.banner != 0)
-                })
-            }
-            return out.toString()
-        }
+        fun apps(): String = HomeData.appsJson(this@MainActivity)
 
         @JavascriptInterface
         fun launch(pkg: String): Boolean = launchPackage(pkg)
@@ -991,7 +981,7 @@ class MainActivity : Activity() {
 
         /** Android's Watch Next list (what each app says you are in the middle of), as JSON. */
         @JavascriptInterface
-        fun watchNext(): String = watchNextCache ?: readWatchNext().toString().also { watchNextCache = it }   // the first ask reads; later ones answer at once
+        fun watchNext(): String = watchNextCache ?: HomeData.readWatchNext(this@MainActivity).toString().also { watchNextCache = it }   // the first ask reads; later ones answer at once
 
         /** Opens one Watch Next item (its row id) in the app that owns it. */
         @JavascriptInterface
@@ -1737,7 +1727,6 @@ class MainActivity : Activity() {
         }
     }
 
-    @Volatile private var appCache: List<Pair<ResolveInfo, String>>? = null
     /** System broadcasts only; Android 13 and newer insist on saying whether other apps may send them (they may not). */
     private fun listenForChanges(filter: android.content.IntentFilter) {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(packageChanged, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
@@ -1749,46 +1738,20 @@ class MainActivity : Activity() {
     /** Android's Watch Next rows as the page last asked for them (JSON), kept up to date off the page's thread. */
     @Volatile private var watchNextCache: String? = null
     private val watchNextChanged = object : android.database.ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) { io.execute { watchNextCache = readWatchNext().toString() } }
+        override fun onChange(selfChange: Boolean) { io.execute { watchNextCache = HomeData.readWatchNext(this@MainActivity).toString() } }
     }
 
     /** The TV's apps with their labels. Cached: reading labels for 30 apps is slow on this TV. */
     private fun tvApps(): List<ResolveInfo> = appList().map { it.first }
 
-    private fun appList(): List<Pair<ResolveInfo, String>> = appCache ?: synchronized(this) { appCache ?: buildAppList().also { appCache = it } }
-
-    /** Reads the installed apps and their labels: slow (30 apps on a Fire TV take a while), so never on the page's thread while a copy exists. */
-    private fun buildAppList(): List<Pair<ResolveInfo, String>> = run {
-            val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-            // Some apps declare only LAUNCHER: add the Fire TV defaults and the user's explicit choices.
-            val launcherPkgs = mutableSetOf("com.amazon.venezia", "com.audible.application.firetv")
-            val savedOrder = runCatching {
-                val raw = getSharedPreferences("page", MODE_PRIVATE).getString("tvhome.order.tv", null)
-                raw?.let { org.json.JSONObject(it).optJSONArray("packages") }
-            }.getOrNull()
-            val shown = runCatching {
-                prefs.getString("config", null)?.let { JSONObject(it).optJSONObject("home")?.optJSONArray("show_packages") }
-            }.getOrNull()
-            listOfNotNull(savedOrder, shown).forEach { packages ->
-                for (i in 0 until packages.length()) packages.optString(i).takeIf { it.isNotEmpty() }?.let(launcherPkgs::add)
-            }
-            val extra = launcherPkgs.flatMap {
-                packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(it), 0)
-            }
-            (packageManager.queryIntentActivities(q, 0) + extra)
-                .filter { it.activityInfo.packageName != packageName }
-                .distinctBy { it.activityInfo.packageName }
-                .map { it to it.loadLabel(packageManager).toString() }
-                .sortedBy { it.second.lowercase() }
-    }
+    private fun appList(): List<Pair<ResolveInfo, String>> = HomeData.appList(this)
 
     /** Builds the app list and every banner ahead of time, so the page never waits for them. */
     private fun warmApps() {
         // The fresh list replaces the old one in a single step: emptying the cache first made the page's
         // synchronous TV.apps() wait for the whole rescan, and on a Fire TV Cube that held the page for
         // seconds right after every return to the home (a Chromium trace showed 6 s key latency).
-        val fresh = buildAppList()
-        appCache = fresh
+        val fresh = HomeData.refreshApps(this)
         fresh.forEach { bannerImage(it.first.activityInfo.packageName) }
     }
 
@@ -1805,26 +1768,8 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ Watch Next (keep watching with no computer)
 
-    private val WATCH_NEXT = android.net.Uri.parse("content://android.media.tv/watch_next_program")
-    private val READ_TV = "android.permission.READ_TV_LISTINGS"
-    /** The picture addresses the Watch Next list gave us: the only ones the art route will fetch. */
-    private val watchNextArtSeen = java.util.Collections.synchronizedSet(HashSet<String>())
-
-    /** A Keep watching picture as the page asks for it: through the art route, which fetches only addresses seen here. */
-    private fun artRoute(art: String): String = "http://tvos.invalid/art/" + android.util.Base64.encodeToString(
-        art.toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-
-    // Apps that put nothing in Watch Next but publish what you are part way through as a home screen
-    // channel of their own (Android TV's preview channels): package to that channel's internal
-    // provider id, which does not change with the TV's language. Stremio (com.stremio.one) keeps a
-    // "Continue Watching" channel. Read the same way as Watch Next: the TV provider, READ_TV_LISTINGS,
-    // read only, no account. Their cards have ids "ch:<the app's own id for the item>".
-    private val CONTINUE_CHANNELS = mapOf("com.stremio.one" to "continue_watching_channel")
-    private val TV_CHANNELS = android.net.Uri.parse("content://android.media.tv/channel")
-    private val PREVIEW_PROGRAMS = android.net.Uri.parse("content://android.media.tv/preview_program")
-    private val CHANNEL_CARD = "ch:"
-    /** The app's own id for a channel item (Stremio: the IMDb id), as a card id carries it. */
-    private val CHANNEL_ITEM = Regex("[A-Za-z0-9._-]{1,100}")
+        private val WATCH_NEXT = HomeData.WATCH_NEXT
+    private val READ_TV = HomeData.READ_TV
     /** The channel card opened last and when, for one retry if the app crashes on the way in. */
     @Volatile private var channelOpened: Pair<Long, Intent>? = null
     private val CHANNEL_RETRY_MS = 3000L
@@ -1837,163 +1782,11 @@ class MainActivity : Activity() {
         try { requestPermissions(arrayOf(READ_TV), 77) } catch (e: Exception) {}
     }
 
-    private fun readWatchNext(): JSONArray {
-        val out = JSONArray()
-        if (checkSelfPermission(READ_TV) != PackageManager.PERMISSION_GRANTED) return out
-        try {
-            val homeCfg = try {
-                val raw = prefs.getString("config", null)
-                if (raw != null) JSONObject(raw).optJSONObject("home") else null
-            } catch (e: Exception) {
-                null
-            }
-            val skipSet = HashSet<String>().apply {
-                homeCfg?.optJSONArray("skip_watch_next")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val p = arr.optString(i)?.trim()
-                        if (!p.isNullOrEmpty()) add(p)
-                    }
-                }
-            }
-            val perAppLimit = (homeCfg?.optInt("watch_next_per_app", 5) ?: 5).coerceIn(1, 20)
-            val hiddenIds = prefs.getStringSet("hidden_watch_next_ids", emptySet()) ?: emptySet()
-
-            val cols = arrayOf("_id", "package_name", "title", "episode_title", "season_display_number",
-                "episode_display_number", "poster_art_uri", "thumbnail_uri", "last_playback_position_millis",
-                "duration_millis", "last_engagement_time_utc_millis")
-            contentResolver.query(WATCH_NEXT, cols, null, null, "last_engagement_time_utc_millis DESC")?.use { c ->
-                val perApp = HashMap<String, Int>()
-                while (c.moveToNext() && out.length() < 20) {
-                    val rowId = c.getLong(0).toString()
-                    val pkg = c.getString(1) ?: continue
-                    val label = try {
-                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-                    } catch (e: Exception) { pkg }
-                    val rawTitle = c.getString(2) ?: ""
-                    val effectiveTitle = if (rawTitle.isNotBlank()) rawTitle else label
-                    if (rowId in hiddenIds || "$pkg|$effectiveTitle" in hiddenIds || (rawTitle.isNotBlank() && "$pkg|$rawTitle" in hiddenIds)) continue
-                    if (pkg == packageName || pkg in skipSet) continue
-                    val n = (perApp[pkg] ?: 0) + 1
-                    if (n > perAppLimit) continue
-                    perApp[pkg] = n
-                    val art = c.getString(7)?.takeIf { it.isNotBlank() } ?: c.getString(6)?.takeIf { it.isNotBlank() }
-                    if (art != null) watchNextArtSeen.add(art)
-                    val pos = c.getLong(8)
-                    val dur = c.getLong(9)
-                    out.put(JSONObject().apply {
-                        put("id", c.getLong(0).toString())
-                        put("wn", true)
-                        put("title", c.getString(2) ?: label)
-                        put("episode_title", c.getString(3) ?: "")
-                        put("season", c.getString(4) ?: "")
-                        put("episode", c.getString(5) ?: "")
-                        if (art != null) put("backdrop", artRoute(art))
-                        if (dur > 0 && pos > 0) put("progress", (pos.toDouble() / dur).coerceIn(0.0, 1.0))
-                        put("app", JSONObject().put("package", pkg).put("name", label))
-                        // for the bridge (POST /api/watch-next): which app, and when it was last watched,
-                        // to name a play the app itself gave no title for (Netflix, issue #23)
-                        put("package", pkg)
-                        put("engaged", c.getLong(10))
-                    })
-                }
-            }
-            // and the apps whose Continue Watching is a home screen channel (Stremio), newest first together
-            val channel = channelCards(skipSet, perAppLimit, hiddenIds)
-            if (channel.isNotEmpty()) {
-                val all = (0 until out.length()).map { out.getJSONObject(it) } + channel
-                return JSONArray().apply { all.sortedByDescending { it.optLong("engaged") }.take(20).forEach { put(it) } }
-            }
-        } catch (e: Exception) {
-            // no provider or no permission: an empty row, never a crash
-        }
-        return out
-    }
-
-    /** The channels of the apps in CONTINUE_CHANNELS that are on this TV: channel id to its app. */
-    private fun continueChannels(): Map<Long, String> {
-        val out = LinkedHashMap<Long, String>()
-        if (Build.VERSION.SDK_INT < 26) return out   // preview channels came with Android 8
-        contentResolver.query(TV_CHANNELS, arrayOf("_id", "package_name", "internal_provider_id"), null, null, null)?.use { c ->
-            while (c.moveToNext()) {
-                val pkg = c.getString(1) ?: continue
-                if (CONTINUE_CHANNELS[pkg] == c.getString(2)) out[c.getLong(0)] = pkg
-            }
-        }
-        return out
-    }
-
-    private fun programsOf(channel: Long) =
-        PREVIEW_PROGRAMS.buildUpon().appendQueryParameter("channel", channel.toString()).build()
-
-    /**
-     * Keep watching cards from the apps in CONTINUE_CHANNELS: the programs of their own channel, in
-     * the app's order. A card's id is the app's own id for the item ("ch:tt0238784"), because the
-     * app rewrites its channel whenever it changes, with new program ids. A channel program has no
-     * "last watched" time, so the time a card was first seen as it is now (its episode and how far
-     * in) stands in for one, to place the row among the Watch Next cards: what was just watched
-     * moves the row to the front. Inside the row the app's own order wins.
-     */
-    private fun channelCards(skip: Set<String>, perAppLimit: Int, hidden: Set<String>): List<JSONObject> {
-        val channels = continueChannels().filterValues { it !in skip }
-        if (channels.isEmpty()) return emptyList()
-        val before = prefs.getString("channel_cards_seen", null)
-        val seen = try { JSONObject(before ?: "{}") } catch (e: Exception) { JSONObject() }
-        val now = System.currentTimeMillis()
-        val kept = JSONObject()
-        val out = ArrayList<JSONObject>()
-        val cols = arrayOf("title", "episode_title", "season_display_number", "episode_display_number",
-            "poster_art_uri", "thumbnail_uri", "last_playback_position_millis", "duration_millis", "internal_provider_id")
-        for ((channel, pkg) in channels) {
-            val label = try {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-            } catch (e: Exception) { pkg }
-            contentResolver.query(programsOf(channel), cols, null, null, "_id ASC")?.use { c ->
-                var place = 0
-                var shown = 0
-                var newer = Long.MAX_VALUE   // the app's own order wins inside its row
-                while (c.moveToNext()) {
-                    val title = c.getString(0)?.takeIf { it.isNotBlank() } ?: continue
-                    val item = c.getString(8)?.takeIf { CHANNEL_ITEM.matches(it) } ?: continue
-                    val key = "$pkg|$item"
-                    val state = listOf(c.getString(2), c.getString(3), c.getLong(6)).joinToString(":")
-                    val was = seen.optJSONObject(key)
-                    val first = if (was != null && was.optString("state") == state) was.optLong("t") else now - place
-                    place++
-                    kept.put(key, JSONObject().put("state", state).put("t", first))
-                    val engaged = minOf(first, newer - 1)
-                    newer = engaged
-                    val id = CHANNEL_CARD + item
-                    if (id in hidden || "$pkg|$title" in hidden || ++shown > perAppLimit) continue
-                    val art = c.getString(5)?.takeIf { it.isNotBlank() } ?: c.getString(4)?.takeIf { it.isNotBlank() }
-                    if (art != null) watchNextArtSeen.add(art)
-                    val pos = c.getLong(6)
-                    val dur = c.getLong(7)
-                    out.add(JSONObject().apply {
-                        put("id", id)
-                        put("wn", true)
-                        put("title", title)
-                        put("episode_title", c.getString(1) ?: "")
-                        put("season", c.getString(2) ?: "")
-                        put("episode", c.getString(3) ?: "")
-                        if (art != null) put("backdrop", artRoute(art))
-                        if (dur > 0 && pos > 0) put("progress", (pos.toDouble() / dur).coerceIn(0.0, 1.0))
-                        put("app", JSONObject().put("package", pkg).put("name", label))
-                        put("package", pkg)
-                        put("engaged", engaged)
-                    })
-                }
-            }
-        }
-        val after = kept.toString()
-        if (after != before) prefs.edit().putString("channel_cards_seen", after).apply()
-        return out
-    }
-
-    private fun openWatchNextItem(id: String): Boolean {
+    internal fun openWatchNextItem(id: String): Boolean {
         try {
             // a card from an app's own Continue Watching channel (channelCards), or a Watch Next row
-            val fromChannel = id.startsWith(CHANNEL_CARD)
-            val (pkg, raw) = (if (fromChannel) channelItem(id.removePrefix(CHANNEL_CARD)) else watchNextRow(id)) ?: return false
+            val fromChannel = id.startsWith(HomeData.CHANNEL_CARD)
+            val (pkg, raw) = (if (fromChannel) channelItem(id.removePrefix(HomeData.CHANNEL_CARD)) else watchNextRow(id)) ?: return false
             if (raw != null) {
                 try {
                     val i = Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
@@ -2034,9 +1827,9 @@ class MainActivity : Activity() {
      * current one for it (Stremio's resumes the episode where it stopped).
      */
     private fun channelItem(item: String): Pair<String, String?>? {
-        if (!CHANNEL_ITEM.matches(item)) return null
-        for ((channel, pkg) in continueChannels()) {
-            contentResolver.query(programsOf(channel), arrayOf("internal_provider_id", "intent_uri"), null, null, null)?.use { c ->
+        if (!HomeData.CHANNEL_ITEM.matches(item)) return null
+        for ((channel, pkg) in HomeData.continueChannels(this)) {
+            contentResolver.query(HomeData.programsOf(channel), arrayOf("internal_provider_id", "intent_uri"), null, null, null)?.use { c ->
                 while (c.moveToNext()) if (c.getString(0) == item) return pkg to c.getString(1)
             }
         }
@@ -2046,7 +1839,7 @@ class MainActivity : Activity() {
     private var nativeSleepTimer: Runnable? = null
     private var nativeSleepEndMs: Long = 0L
 
-    private fun dismissWatchNextItem(id: String, pkg: String, title: String): Boolean {
+    internal fun dismissWatchNextItem(id: String, pkg: String, title: String): Boolean {
         if (id.isBlank() && pkg.isBlank()) return false
         return try {
             val hidden = prefs.getStringSet("hidden_watch_next_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -2092,7 +1885,7 @@ class MainActivity : Activity() {
     private fun watchNextArt(token: String): ByteArray? {
         return try {
             val raw = String(android.util.Base64.decode(token, android.util.Base64.URL_SAFE))
-            if (raw !in watchNextArtSeen) return null
+            if (raw !in HomeData.watchNextArtSeen) return null
             val u = android.net.Uri.parse(raw)
             when (u.scheme) {
                 "http", "https" -> {
@@ -2126,7 +1919,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun launchPackage(pkg: String): Boolean {
+    internal fun launchPackage(pkg: String): Boolean {
         // The Settings tile: on Fire OS the Settings app (com.amazon.tv.settings*) starts through
         // Amazon's home, which the Home button watch puts couch-tv back over (#123). Open Fire OS's own
         // Settings screen by name instead, and tell the watch it is us.
