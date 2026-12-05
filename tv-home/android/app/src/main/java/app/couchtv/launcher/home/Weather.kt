@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /** The weather reading: whole degrees C, the WMO code, and when it was read (epoch ms). */
@@ -14,8 +15,12 @@ data class Now(val tempC: Int, val code: Int, val at: Long)
 object Weather {
     const val EVERY_MS = 30 * 60_000L
     private const val KEY = "weather"
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "weather").apply { isDaemon = true } }
+    private val io: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "weather").apply { isDaemon = true } }
     @Volatile private var inFlight = false
+    /** Tests swap in a direct executor so refreshes finish before load() returns. */
+    internal var executor: Executor = io
+
+    internal fun resetForTest() { executor = io; inFlight = false }
 
     fun url(p: Place): String =
         "https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}" +
@@ -63,12 +68,13 @@ object Weather {
         val cached = fromCache(p, cache.get(KEY))
         if (cached != null && now() - cached.at in 0 until EVERY_MS) return cached
         synchronized(this) { if (inFlight) return cached; inFlight = true }
-        io.execute {
+        executor.execute {
             try {
                 val fresh = runCatching { parse(fetch(url(p)), now()) }.getOrNull()
                 if (fresh != null) {
                     cache.put(KEY, toCache(p, fresh))
-                    onFresh?.invoke(fresh)
+                    // The callback is the view's; whatever it throws must not reach the thread's uncaught handler.
+                    runCatching { onFresh?.invoke(fresh) }
                 }
             } finally { inFlight = false }
         }

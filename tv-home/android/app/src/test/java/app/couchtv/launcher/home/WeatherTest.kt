@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -26,6 +28,9 @@ class WeatherTest {
         "timezone":"Asia/Jerusalem","timezone_abbreviation":"GMT+2","elevation":70.0,
         "current_units":{"time":"iso8601","interval":"seconds","temperature_2m":"°C","weather_code":"wmo code","is_day":""},
         "current":{"time":"2026-12-05T14:15","interval":900,"temperature_2m":21.6,"weather_code":2,"is_day":1}}"""
+
+    @Before fun direct() { Weather.resetForTest(); Weather.executor = java.util.concurrent.Executor { it.run() } }
+    @After fun reset() = Weather.resetForTest()
 
     private fun cache() = HomeCache(File(tmp.root, "home"))
     private val offline: (String) -> String = { throw java.io.IOException("offline") }
@@ -58,7 +63,6 @@ class WeatherTest {
     @Test fun loadOfflineReturnsCache() {
         val c = cache()
         assertNull(Weather.load(ctx, rosh, c, fetch = offline, now = { 10_000_000L }))
-        Thread.sleep(200) // let the failed background attempt finish
         c.put("weather", Weather.toCache(rosh, Now(19, 3, 0L)))
         val done = CountDownLatch(1)
         val got = Weather.load(ctx, rosh, c, onFresh = { done.countDown() }, fetch = offline, now = { 10_000_000L })
@@ -85,5 +89,12 @@ class WeatherTest {
         val c = cache()
         c.put("weather", Weather.toCache(rosh.copy(lat = 1.0), Now(5, 0, 0L)))
         assertNull(Weather.load(ctx, rosh, c, fetch = offline, now = { 1L }))
+    }
+
+    @Test fun throwingOnFreshDoesNotCrashAndCacheIsWritten() {
+        val c = cache()
+        val got = Weather.load(ctx, rosh, c, onFresh = { throw IllegalStateException("view gone") }, fetch = { fixture }, now = { 5L })
+        assertNull(got)
+        assertEquals(22, Weather.load(ctx, rosh, c, fetch = { error("no fetch") }, now = { 6L })!!.tempC)
     }
 }
