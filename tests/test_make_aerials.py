@@ -80,5 +80,55 @@ class MakeAerials(unittest.TestCase):
         self.assertIn("Apple Root CA", names)
 
 
+def load_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_aerials", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Strings(unittest.TestCase):
+    TEXT = '"AerialVideo_A" = "Hong Kong \\"Night\\"";\n"AerialVideo_B" = "Dubai";\n'
+
+    def test_parse_utf16_text(self):
+        d = load_tool().parse_strings(self.TEXT.encode("utf-16"))
+        self.assertEqual(d, {"AerialVideo_A": 'Hong Kong "Night"', "AerialVideo_B": "Dubai"})
+
+    def test_parse_utf8_text(self):
+        d = load_tool().parse_strings(self.TEXT.encode("utf-8"))
+        self.assertEqual(d["AerialVideo_B"], "Dubai")
+        self.assertEqual(len(d), 2)
+
+    def test_parse_bplist(self):
+        import plistlib
+        raw = plistlib.dumps({"AerialVideo_A": "Hong Kong"}, fmt=plistlib.FMT_BINARY)
+        self.assertTrue(raw.startswith(b"bplist"))
+        self.assertEqual(load_tool().parse_strings(raw), {"AerialVideo_A": "Hong Kong"})
+
+    def test_build_prefers_strings_label_over_accessibility_label(self):
+        entries = {"assets": [{"id": "X", "accessibilityLabel": "Fallback", "localizedNameKey": "K1",
+                               "url-1080-H264": "https://sylvan.apple.com/Videos/x.mov"},
+                              {"id": "Y", "accessibilityLabel": "Kept", "localizedNameKey": "MISSING",
+                               "url-1080-H264": "https://sylvan.apple.com/Videos/y.mov"}]}
+        out = load_tool().build(entries, {"K1": "From strings"})
+        self.assertEqual([e["label"] for e in out], ["From strings", "Kept"])
+
+    def test_read_tar_reads_entries_and_strings(self):
+        import io
+        import tarfile
+        mod = load_tool()
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for name, data in (("entries.json", json.dumps(ENTRIES).encode()),
+                               (mod.STRINGS, self.TEXT.encode("utf-16"))):
+                ti = tarfile.TarInfo(name)
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+        entries, strings = mod.read_tar(buf.getvalue())
+        self.assertEqual(len(entries["assets"]), 3)
+        self.assertEqual(strings["AerialVideo_B"], "Dubai")
+
+
 if __name__ == "__main__":
     unittest.main()

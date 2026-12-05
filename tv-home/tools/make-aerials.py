@@ -13,6 +13,7 @@ each file from Apple when it plays.
 Never turns off certificate checks: if Apple's server cannot be verified it stops and says so.
 """
 import argparse
+import codecs
 import io
 import json
 import plistlib
@@ -97,7 +98,8 @@ def parse_strings(raw):
     """Apple's .strings file: a binary plist, or text ("key" = "value";) in UTF-16 or UTF-8."""
     if raw.startswith(b"bplist"):
         return {str(k): str(v) for k, v in plistlib.loads(raw).items()}
-    for enc in ("utf-16", "utf-8"):
+    bom = raw[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+    for enc in ("utf-16", "utf-8") if bom else ("utf-8", "utf-16"):
         try:
             text = raw.decode(enc)
             break
@@ -106,7 +108,7 @@ def parse_strings(raw):
     else:
         return {}
     return {m.group(1): m.group(2).replace('\\"', '"') for m in
-            re.finditer(r'"((?:[^"\]|\.)*)"\s*=\s*"((?:[^"\]|\.)*)"\s*;', text)}
+            re.finditer(r'"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;', text)}
 
 
 def read_tar(data):
