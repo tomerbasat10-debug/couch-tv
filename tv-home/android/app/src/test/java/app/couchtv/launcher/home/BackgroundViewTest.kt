@@ -14,8 +14,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import android.os.Looper
+import androidx.media3.common.PlaybackException
 import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -84,5 +89,70 @@ class BackgroundViewTest {
         assertEquals(2, bg.indexOfChild(bg.dim))
         bg.setNightDim(false)
         assertEquals(View.GONE, bg.dim.visibility)
+    }
+    private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+
+    /** The video's first frame: the still fades out and is dropped. */
+    private fun firstFrame(bg: BackgroundView) {
+        bg.player.listener.onRenderedFirstFrame()
+        idle(BackgroundView.FADE_MS + 100)
+        assertEquals(View.GONE, bg.still.visibility)
+    }
+
+    private val error = PlaybackException("test", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+
+    @Test fun nothingToPlayAfterAFrameShowsTheStillAgain() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }   // the first pick never answers: as if it were playing
+        bg.show(HomeSettings.DEFAULT)
+        firstFrame(bg)
+        // the aerial ended; offline with nothing cached, the pick is null
+        AerialPlayer.executor = Executor { it.run() }
+        bg.player.listener.onPlaybackStateChanged(androidx.media3.common.Player.STATE_ENDED)
+        idle()
+        assertStillShown(bg)
+    }
+
+    @Test fun givingUpAfterErrorsShowsTheStillAgainAndRetriesEveryMinute() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }   // picks never answer, so only the error count decides
+        bg.show(HomeSettings.DEFAULT)
+        firstFrame(bg)
+        repeat(3) { bg.player.listener.onPlayerError(error) }
+        idle()
+        assertEquals(View.GONE, bg.still.visibility)   // still trying
+        bg.player.listener.onPlayerError(error)          // the fourth in a row: give up
+        idle()
+        assertStillShown(bg)
+        // a minute later it looks again (here: offline, nothing cached, so the still stays)
+        AerialPlayer.executor = Executor { it.run() }
+        val before = asked
+        idle(60_000)
+        assertTrue("it looked again", asked > before)
+        assertStillShown(bg)
+    }
+
+    @Test fun showOrResumeWhilePlayingLeavesTheStillHidden() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }
+        bg.show(HomeSettings.DEFAULT)
+        firstFrame(bg)
+        bg.show(HomeSettings.DEFAULT.copy(clock24 = true))   // a settings change, same background
+        assertEquals(View.GONE, bg.still.visibility)
+        bg.resume()
+        assertEquals(View.GONE, bg.still.visibility)
+        bg.show(HomeSettings.DEFAULT.copy(background = Background.SILK))   // the background changed
+        assertStillShown(bg)
+        assertTrue(bg.stillSource is StillSource.Silk)
+    }
+
+    @Test fun theDecodedStillIsKeptWhileItsSourceIsUnchanged() {
+        AerialPlayer.frameExecutor = Executor { it.run() }
+        val bg = BackgroundView(ctx)
+        bg.show(HomeSettings.DEFAULT.copy(background = Background.SILK))
+        val first = (bg.still.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+        bg.pause()
+        bg.resume()
+        assertTrue((bg.still.drawable as android.graphics.drawable.BitmapDrawable).bitmap === first)
     }
 }

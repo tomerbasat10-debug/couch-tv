@@ -45,16 +45,14 @@ import kotlin.random.Random
  */
 @OptIn(markerClass = [UnstableApi::class])
 internal object AerialCache {
-    private const val GB = 1L shl 30
     private var cache: SimpleCache? = null
 
     @Synchronized fun get(c: Context): SimpleCache = cache ?: run {
         val app = c.applicationContext
         val dir = File(app.cacheDir, "aerials")
         val held = runCatching { dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
-        val free = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrDefault(0L)
-        val max = minOf(GB, (free + held) / 4).coerceAtLeast(1L)
-        SimpleCache(dir, LeastRecentlyUsedCacheEvictor(max), StandaloneDatabaseProvider(app)).also { cache = it }
+        val free = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrNull()
+        SimpleCache(dir, LeastRecentlyUsedCacheEvictor(AerialPolicy.cacheBytes(free, held)), StandaloneDatabaseProvider(app)).also { cache = it }
     }
 
     /** True only when the whole file of aerial [id] (its cache key) is on disk. */
@@ -95,6 +93,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private var wanted = false   // start() was called and stop()/release() has not been since
     private var framed = false   // a frame of the current player is on the surface, so a copy is not black
     private var errors = 0
+    private var idle = false     // gave up, or nothing to play: the still is back, and the tick looks again each minute
 
     /** When a key was last pressed (epoch ms); after 15 minutes without one only cached aerials play. */
     @Volatile var lastKey: Long = System.currentTimeMillis()
@@ -102,29 +101,53 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     /** Called on the main thread each time a new aerial's first frame is on screen. */
     var onFirstFrame: (() -> Unit)? = null
 
+    /**
+     * Called on the main thread when the video stops covering the screen for good: three errors in a row, or
+     * nothing to play (offline or idle with nothing cached). The view puts its still back. Every minute after
+     * that the player looks again, and the next first frame fades the still out.
+     */
+    var onIdle: (() -> Unit)? = null
+
     internal val hasPlayer: Boolean get() = player != null
 
-    private val listener = object : Player.Listener {
+    /** A video frame is on screen (started, rendered, not given up): the still is not needed over it. */
+    val showing: Boolean get() = wanted && framed && !idle
+
+    internal val listener: Player.Listener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
             framed = true
+            idle = false
             errors = 0
             runCatching { onFirstFrame?.invoke() }
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_ENDED && wanted) chooseNext(gen)
+            if (state == Player.STATE_ENDED && wanted) {
+                capture()   // the end of this aerial, so the still is fresh if nothing follows
+                chooseNext(gen)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // Try another (it may be cached); give up after three in a row and leave the picture as it is.
-            if (wanted && ++errors <= 3) chooseNext(gen)
+            // The decoder is gone and some boxes then show black. Try another (it may be cached); after
+            // three in a row, give up: the still comes back and the tick tries again in a minute.
+            framed = false
+            if (!wanted) return
+            if (++errors <= 3) chooseNext(gen) else goIdle()
         }
     }
 
     private val tick = object : Runnable {
         override fun run() {
-            capture()
-            if (wanted) main.postDelayed(this, CAPTURE_MS)
+            if (!wanted) return
+            if (idle) {
+                idle = false
+                errors = 0
+                chooseNext(gen)   // the network may be back, or the user pressed a key
+            } else {
+                capture()
+            }
+            main.postDelayed(this, CAPTURE_MS)
         }
     }
 
@@ -150,11 +173,12 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     fun release() {
         stop()
+        framed = false
+        idle = false
+        errors = 0
         val p = player ?: return
         player = null
         current = null
-        framed = false
-        errors = 0
         runCatching { p.removeListener(listener); p.release() }
     }
 
@@ -174,21 +198,29 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
                 remember(app, recent, a.id)
                 AerialCache.get(app)   // made here, off the main thread, before play() needs it
                 a to stream
-            }.getOrNull() ?: return@execute
-            main.post { if (g == gen && wanted) play(pick.first, pick.second) }
+            }.getOrNull()
+            main.post { if (g == gen && wanted) { if (pick == null) goIdle() else play(pick.first, pick.second) } }
         }
+    }
+
+    private fun goIdle() {
+        idle = true
+        framed = false
+        scheduleCapture()   // the tick looks again in a minute
+        runCatching { onIdle?.invoke() }
     }
 
     private fun play(a: Aerial, stream: Boolean) {
         runCatching {
             val p = player ?: build().also { player = it }
             current = a
+            idle = false
             val item = MediaItem.Builder().setUri(a.url).setCustomCacheKey(a.id).build()
             p.setMediaSource(ProgressiveMediaSource.Factory(AerialCache.dataSource(app, stream)).createMediaSource(item))
             p.prepare()
             p.play()
             scheduleCapture()
-        }
+        }.onFailure { goIdle() }
     }
 
     private fun build(): ExoPlayer {
@@ -223,10 +255,14 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
             val s = surface.holder.surface
             if (s == null || !s.isValid) return
             val bmp = Bitmap.createBitmap(FRAME_W, FRAME_H, Bitmap.Config.ARGB_8888)
-            PixelCopy.request(surface, bmp, { result ->
-                runCatching { if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) save(bmp, lastFile) }
+            try {
+                PixelCopy.request(surface, bmp, { result ->
+                    runCatching { if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) save(bmp, lastFile) }
+                    bmp.recycle()
+                }, frameHandler)
+            } catch (t: Throwable) {
                 bmp.recycle()
-            }, frameHandler)
+            }
         }
     }
 
@@ -244,11 +280,14 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
         internal var executor: Executor = io
         internal var online: (Context) -> Boolean = ::isOnline
         internal var cachedProbe: ((Context, Aerial) -> Boolean)? = null
+        /** The thread that saves frames; work posted here runs after the saves already queued (the still's preload). */
+        internal var frameExecutor: Executor = Executor { frameHandler.post(it) }
 
         internal fun resetForTest() {
             executor = io
             online = ::isOnline
             cachedProbe = null
+            frameExecutor = Executor { frameHandler.post(it) }
         }
 
         /** A network that reaches the internet (validated, where the system checks). */

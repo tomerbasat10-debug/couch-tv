@@ -67,6 +67,13 @@ object AerialPolicy {
         return h >= 21 || h < 6
     }
 
+    /**
+     * The aerial cache's LRU limit: min(1 GB, 25% of the free space on /data plus what the cache already
+     * holds). [free] is null when the free space could not be read: then 256 MB.
+     */
+    fun cacheBytes(free: Long?, held: Long): Long =
+        if (free == null) 256L shl 20 else minOf(1L shl 30, (free + held) / 4).coerceAtLeast(1L)
+
     /** Days since 1970-01-01 in [tz] (java.time needs API 26; minSdk is 23). */
     fun localDay(now: Long, tz: TimeZone): Long = (now + tz.getOffset(now)).floorDiv(DAY_MS)
 }

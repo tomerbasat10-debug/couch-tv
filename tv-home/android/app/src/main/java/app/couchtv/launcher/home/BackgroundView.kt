@@ -39,6 +39,10 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     private var settings: HomeSettings? = null
     private var paused = false
 
+    /** The last decoded still and what it was decoded from (silk id, or last.jpg's path and mtime). */
+    private class Decoded(val key: Any, val bmp: Bitmap)
+    @Volatile private var decoded: Decoded? = null
+
     init {
         setBackgroundColor(Color.BLACK)
         val full = { LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT) }
@@ -46,14 +50,17 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         addView(still, full())
         addView(dim, full())
         player.onFirstFrame = { fadeStill() }
+        player.onIdle = { stillBack() }
     }
 
     private val silk: Boolean get() = settings?.background == Background.SILK
 
     /** Applies the settings: silk shows a silk still and never streams; aerials draw the still, then play. */
     fun show(s: HomeSettings) {
+        val changed = settings?.background != s.background
         settings = s
-        drawStill()
+        // Over live video the still stays hidden: start() below does nothing then, so nothing would fade it out.
+        if (changed || !player.showing) drawStill()
         if (silk) {
             player.release()
             surface.visibility = View.GONE
@@ -63,17 +70,22 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         }
     }
 
-    /** An app is in front: stop and free the decoder (the last frame is saved first). */
+    /**
+     * An app is in front: stop and free the decoder (the last frame is saved first). The still for the return
+     * is decoded now on the frame thread, after that save, so resume() does not decode on the main thread.
+     */
     fun pause() {
         paused = true
         player.release()
+        val silkNow = silk
+        runCatching { AerialPlayer.frameExecutor.execute { runCatching { bitmapFor(stillSource(silkNow)) } } }
     }
 
     /** Back home (a key was pressed): the still at once, then the video. */
     fun resume() {
         paused = false
         noteKey()
-        drawStill()
+        if (!player.showing) drawStill()
         if (settings != null && !silk) player.start()
     }
 
@@ -92,13 +104,34 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         super.onDetachedFromWindow()
     }
 
+    private fun today(): Int = AerialPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault()).toInt()
+
+    private fun stillSource(silk: Boolean): StillSource = chooseStill(if (silk) null else player.lastFrame(), today())
+
+    /** The still for [src]: the kept bitmap when its source is unchanged, else decoded now and kept. Any thread. */
+    private fun bitmapFor(src: StillSource): Bitmap? {
+        val key: Any = when (src) {
+            is StillSource.Frame -> src.file.path to runCatching { src.file.lastModified() }.getOrDefault(0L)
+            is StillSource.Silk -> src.res
+        }
+        decoded?.takeIf { it.key == key }?.let { return it.bmp }
+        val b = decode(src) ?: return null
+        decoded = Decoded(key, b)
+        return b
+    }
+
+    /** Playback gave up or has nothing to play: the still again, unless it is already fully on screen. */
+    private fun stillBack() {
+        if (still.visibility == View.VISIBLE && still.alpha == 1f && still.drawable != null) return
+        drawStill()
+    }
+
     private fun drawStill() {
-        val day = AerialPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault())
-        var src = chooseStill(if (silk) null else player.lastFrame(), day.toInt())
-        var bmp = decode(src)
+        var src = stillSource(silk)
+        var bmp = bitmapFor(src)
         if (bmp == null && src is StillSource.Frame) {
-            src = chooseStill(null, day.toInt())
-            bmp = decode(src)
+            src = chooseStill(null, today())
+            bmp = bitmapFor(src)
         }
         still.animate().cancel()
         if (bmp != null) still.setImageBitmap(bmp) else still.setImageDrawable(null)
@@ -120,8 +153,10 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         if (silk || paused || still.visibility != View.VISIBLE) return
         still.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
             // Gone and dropped: a full-screen bitmap is several MB the home does not need under the video.
+            // pause() decodes the next one off the main thread.
             still.visibility = View.GONE
             still.setImageDrawable(null)
+            decoded = null
         }.start()
     }
 

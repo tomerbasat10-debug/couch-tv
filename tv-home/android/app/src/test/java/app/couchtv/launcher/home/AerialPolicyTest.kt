@@ -68,4 +68,13 @@ class AerialPolicyTest {
         assertTrue(BackgroundView.chooseStill(File(tmp.root, "none.jpg"), 0) is StillSource.Silk)
         assertTrue(BackgroundView.chooseStill(File(tmp.root, "e.jpg").apply { writeBytes(ByteArray(0)) }, 0) is StillSource.Silk)
     }
+
+    @Test fun cacheSizeIsAQuarterOfFreeUpTo1GbWith256MbWhenUnknown() {
+        val mb = 1L shl 20
+        assertEquals(256 * mb, AerialPolicy.cacheBytes(null, 0))
+        assertEquals(256 * mb, AerialPolicy.cacheBytes(null, 900 * mb))
+        assertEquals(1024 * mb, AerialPolicy.cacheBytes(8192 * mb, 0))
+        assertEquals(125 * mb, AerialPolicy.cacheBytes(400 * mb, 100 * mb))   // counts what the cache holds
+        assertTrue(AerialPolicy.cacheBytes(0, 0) >= 1)
+    }
 }
