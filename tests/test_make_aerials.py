@@ -68,6 +68,17 @@ class MakeAerials(unittest.TestCase):
         _, data = run(entries)
         self.assertEqual(data[0]["category"], "sea")
 
+    def test_default_ssl_context_loads_the_committed_apple_root(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("make_aerials", TOOL)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertTrue(mod.CAFILE.is_file())
+        ctx = mod.ssl_context()
+        self.assertTrue(ctx.verify_mode.name == "CERT_REQUIRED" and ctx.check_hostname)
+        names = [dict(x[0] for x in c["subject"]).get("commonName") for c in ctx.get_ca_certs()]
+        self.assertIn("Apple Root CA", names)
+
 
 if __name__ == "__main__":
     unittest.main()

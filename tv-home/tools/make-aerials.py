@@ -17,6 +17,7 @@ import io
 import json
 import plistlib
 import re
+import ssl
 import sys
 import tarfile
 import urllib.error
@@ -25,6 +26,7 @@ from pathlib import Path
 
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "android/app/src/main/assets/aerials.json"
 TAR_URLS = ["https://sylvan.apple.com/Aerials/resources-%d.tar" % v for v in (17, 16, 15)]
+CAFILE = Path(__file__).resolve().parents[1] / "android/app/src/main/res/raw/apple_root_ca.cer"
 STRINGS = "TVIdleScreenStrings.bundle/en.lproj/Localizable.nocache.strings"
 CATEGORIES = ("nature", "city", "sea", "space")
 
@@ -121,12 +123,21 @@ def read_tar(data):
     return entries, strings
 
 
-def download():
+def ssl_context(cafile=CAFILE):
+    """sylvan.apple.com chains to Apple Root CA, which Windows, Python and Android do not trust by
+    themselves: verify against that root (the .cer the app also ships), never with checks off."""
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cadata=Path(cafile).read_bytes())   # DER is accepted as is
+    return ctx
+
+
+def download(cafile=CAFILE):
+    ctx = ssl_context(cafile)
     last = None
     for url in TAR_URLS:
         try:
             print("downloading", url, file=sys.stderr)
-            with urllib.request.urlopen(url, timeout=60) as r:   # certificate checked, never switched off
+            with urllib.request.urlopen(url, timeout=120, context=ctx) as r:   # certificate checked, never switched off
                 return read_tar(r.read())
         except urllib.error.HTTPError as e:
             last = "%s: HTTP %s" % (url, e.code)
@@ -139,12 +150,13 @@ def download():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--from", dest="src", help="a local entries.json (skips the download)")
+    ap.add_argument("--cafile", default=str(CAFILE), help="root certificate to verify Apple's server with")
     ap.add_argument("--out", default=str(DEFAULT_OUT), help="where to write aerials.json")
     args = ap.parse_args(argv)
     if args.src:
         entries, strings = json.loads(Path(args.src).read_text(encoding="utf-8")), {}
     else:
-        entries, strings = download()
+        entries, strings = download(args.cafile)
     catalogue = build(entries, strings)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -17,4 +17,13 @@
             <certificates src="@raw/isrg_root_x2" />
         </trust-anchors>
     </base-config>
+    <!-- Apple's aerial videos (sylvan.apple.com) chain to Apple Root CA, which no Android trusts by itself.
+         Only that one host gets it, added to the system roots (SHA-256 B0:B1:73:0E... from apple.com/appleca). -->
+    <domain-config>
+        <domain includeSubdomains="false">sylvan.apple.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/apple_root_ca" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>
