@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.util.Base64
 import android.util.Log
+import app.couchtv.launcher.home.NowPlaying
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
@@ -101,6 +102,7 @@ class SpotifyMediaListener : NotificationListenerService() {
         cachedArtUrl = null
         lastTrackKey = null
         lastArt = null
+        publishNowPlaying()
         Log.i(TAG, "SpotifyMediaListener disconnected")
     }
 
@@ -197,7 +199,21 @@ class SpotifyMediaListener : NotificationListenerService() {
         cachedArtUrl = null
     }
 
+    private var scaledFrom: Bitmap? = null
+    private var scaledArt: Bitmap? = null
+
+    /** The native home's copy of the session (home/NowPlaying), alongside what goes to the web. */
+    private fun publishNowPlaying() {
+        runCatching {
+            val c = activeController
+            val raw = lastArt
+            if (raw !== scaledFrom) { scaledFrom = raw; scaledArt = NowPlaying.scaled(raw) }
+            NowPlaying.publish(if (c == null) null else NowPlaying.from(c.packageName, c.metadata, c.playbackState, scaledArt))
+        }
+    }
+
     private fun postStateUpdate() {
+        publishNowPlaying()
         val stateJson = currentStateJson()
         main.post {
             onStateChangedListener?.invoke(stateJson)
