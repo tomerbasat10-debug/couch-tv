@@ -15,7 +15,7 @@ android {
         minSdk = 23          // Android 6.0 (older Mi TVs); Fire OS 6 (7.1) sticks install it too
         targetSdk = 34
         versionCode = 49
-        versionName = "0.13.33"
+        versionName = "0.13.33-native.1"
         // Where the bridge might be: ./gradlew assembleRelease -PbridgeUrls=http://my-computer.local:5400
         // (comma separated, more than one is fine). The last one that answered is remembered on the TV.
         // Without it, apply.sh tells the app the address when it installs (the "bridge" extra), and
@@ -166,6 +166,10 @@ dependencies {
     // The phone's Home settings page with no computer at home (PhoneServer.kt): the same small web server
     // as the on-TV app (BSD 3-clause)
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // The native home's aerial video background (Apache 2.0): ExoPlayer and the parts it needs
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-datasource:1.4.1")
+    implementation("androidx.media3:media3-database:1.4.1")
     // Unit tests for the plain Kotlin rules (FireWatchTest), run with testDebugUnitTest (EPL 1.0).
     testImplementation("junit:junit:4.13.2")
     // The real org.json for the smart home tests (HaReadingsTest, HomeAssistantTest): android.jar only
