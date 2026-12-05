@@ -1,0 +1,139 @@
+package app.couchtv.launcher.home
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import app.couchtv.launcher.R
+import java.io.File
+import java.util.TimeZone
+
+/** What the still under (then over, until the video's first frame) the home shows. */
+sealed class StillSource {
+    data class Frame(val file: File) : StillSource()
+    data class Silk(val res: Int) : StillSource()
+}
+
+/**
+ * The home's full-screen background. Bottom to top: the aerial video (a SurfaceView), the still (the last
+ * frame, else a silk scene), and the night dim; the home's foreground goes above this view. The still is
+ * drawn at once on [show] and [resume], and fades out over 400 ms when the video's first frame is on screen,
+ * so there is never a black screen: with nothing playable (offline, nothing cached) the still stays.
+ */
+class BackgroundView(c: Context) : FrameLayout(c) {
+    internal val surface = SurfaceView(c)
+    internal val still = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    internal val dim = View(c).apply {
+        setBackgroundColor(Color.BLACK)
+        alpha = DIM_ALPHA
+        visibility = View.GONE
+    }
+    internal val player = AerialPlayer(c, surface)
+    internal var stillSource: StillSource? = null
+        private set
+
+    private var settings: HomeSettings? = null
+    private var paused = false
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        val full = { LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT) }
+        addView(surface, full())
+        addView(still, full())
+        addView(dim, full())
+        player.onFirstFrame = { fadeStill() }
+    }
+
+    private val silk: Boolean get() = settings?.background == Background.SILK
+
+    /** Applies the settings: silk shows a silk still and never streams; aerials draw the still, then play. */
+    fun show(s: HomeSettings) {
+        settings = s
+        drawStill()
+        if (silk) {
+            player.release()
+            surface.visibility = View.GONE
+        } else {
+            surface.visibility = View.VISIBLE
+            if (!paused) player.start()
+        }
+    }
+
+    /** An app is in front: stop and free the decoder (the last frame is saved first). */
+    fun pause() {
+        paused = true
+        player.release()
+    }
+
+    /** Back home (a key was pressed): the still at once, then the video. */
+    fun resume() {
+        paused = false
+        noteKey()
+        drawStill()
+        if (settings != null && !silk) player.start()
+    }
+
+    /** A key was pressed: aerials stream again (after 15 idle minutes only cached ones play). */
+    fun noteKey(at: Long = System.currentTimeMillis()) {
+        player.lastKey = at
+    }
+
+    /** The 28% black between the video and the foreground; the caller decides the hours (AerialPolicy.isNight). */
+    fun setNightDim(on: Boolean) {
+        dim.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    override fun onDetachedFromWindow() {
+        player.release()
+        super.onDetachedFromWindow()
+    }
+
+    private fun drawStill() {
+        val day = AerialPolicy.localDay(System.currentTimeMillis(), TimeZone.getDefault())
+        var src = chooseStill(if (silk) null else player.lastFrame(), day.toInt())
+        var bmp = decode(src)
+        if (bmp == null && src is StillSource.Frame) {
+            src = chooseStill(null, day.toInt())
+            bmp = decode(src)
+        }
+        still.animate().cancel()
+        if (bmp != null) still.setImageBitmap(bmp) else still.setImageDrawable(null)
+        still.alpha = 1f
+        still.visibility = View.VISIBLE
+        stillSource = src
+    }
+
+    private fun decode(src: StillSource): Bitmap? = runCatching {
+        // ARGB_8888: the silk scenes are soft gradients, and RGB_565 bands them
+        val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inScaled = false }
+        when (src) {
+            is StillSource.Frame -> BitmapFactory.decodeFile(src.file.path, o)
+            is StillSource.Silk -> BitmapFactory.decodeResource(resources, src.res, o)
+        }
+    }.getOrNull()
+
+    private fun fadeStill() {
+        if (silk || paused || still.visibility != View.VISIBLE) return
+        still.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
+            // Gone and dropped: a full-screen bitmap is several MB the home does not need under the video.
+            still.visibility = View.GONE
+            still.setImageDrawable(null)
+        }.start()
+    }
+
+    companion object {
+        const val DIM_ALPHA = 0.28f
+        const val FADE_MS = 400L
+        private val SILKS = intArrayOf(R.drawable.silk_blue, R.drawable.silk_ember, R.drawable.silk_layers)
+
+        /** The last frame when there is one (a non-empty file), else one silk scene per local [day]. */
+        fun chooseStill(lastFrame: File?, day: Int): StillSource {
+            val f = lastFrame?.takeIf { runCatching { it.isFile && it.length() > 0 }.getOrDefault(false) }
+            return if (f != null) StillSource.Frame(f) else StillSource.Silk(SILKS[day.mod(SILKS.size)])
+        }
+    }
+}
