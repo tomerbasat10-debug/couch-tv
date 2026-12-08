@@ -6,4 +6,17 @@
     <string name="menu_hide">הסתרה ממסך הבית</string>
     <string name="menu_info">פרטי אפליקציה</string>
     <string name="menu_uninstall">הסרת התקנה</string>
+    <string name="shelf_title">המשך צפייה</string>
+    <string name="q_sleep">טיימר שינה</string>
+    <string name="q_input">רשימת כניסות</string>
+    <string name="q_screensaver">שומר מסך</string>
+    <string name="q_screen_off">כיבוי מסך</string>
+    <string name="top_update">עדכון זמין</string>
+    <string name="top_kids">ילדים</string>
+    <string name="top_who">מי צופה</string>
+    <string name="shabbat_shalom">שבת שלום</string>
+    <string name="shabbat_candles">הדלקת נרות</string>
+    <string name="shabbat_havdalah">הבדלה %1$s</string>
+    <string name="np_title">מתנגן עכשיו</string>
+    <string name="np_paused">מושהה</string>
 </resources>

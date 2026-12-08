@@ -28,8 +28,17 @@ class RemindersTest {
     private fun keep(json: String) =
         ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString("tvhome.reminders", json).commit()
 
-    private fun r(id: String, text: String, at: Long, done: Boolean = false, allDay: Boolean = false) =
-        """{"id":"$id","text":"$text","at":$at,"allDay":$allDay,"done":$done}"""
+    private fun r(id: String, text: String, at: Long, done: Boolean = false, allDay: Boolean = false, who: String? = null): String {
+        val w = if (who != null) ",\"who\":\"$who\"" else ""
+        return "{\"id\":\"$id\",\"text\":\"$text\",\"at\":$at,\"allDay\":$allDay,\"done\":$done$w}"
+    }
+
+    @Test fun chipCarriesWho() {
+        keep("[" + r("w", "Call Mom", at(5, 18), who = "Tomer") + "," + r("x", "Plain", at(5, 19)) + "]")
+        val c = Reminders.chips(ctx, now)
+        assertEquals("Tomer", c[0].who)
+        assertEquals(null, c[1].who)
+    }
 
     @Test fun chipsTodayOnlyNotDoneNotSnoozed() {
         // done ones never show; a snooze is just a later "at" (now + 10 min) and still shows, after earlier ones
@@ -56,6 +65,8 @@ class RemindersTest {
         val c = Reminders.chips(ctx, now)
         assertEquals(listOf("t", "ad", "n"), c.map { it.id })
         assertEquals(at(5, 9), c[1].at)
+        assertTrue(c[1].allDay)
+        assertEquals(false, c[0].allDay)
     }
 
     @Test fun corruptKeyGivesNone() {

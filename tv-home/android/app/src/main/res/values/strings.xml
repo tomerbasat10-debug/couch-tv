@@ -10,4 +10,17 @@
     <string name="menu_hide">Hide from home</string>
     <string name="menu_info">App info</string>
     <string name="menu_uninstall">Uninstall</string>
+    <string name="shelf_title">Keep watching</string>
+    <string name="q_sleep">Sleep timer</string>
+    <string name="q_input">Inputs</string>
+    <string name="q_screensaver">Screensaver</string>
+    <string name="q_screen_off">Screen off</string>
+    <string name="top_update">Update available</string>
+    <string name="top_kids">Kids</string>
+    <string name="top_who">Who is watching</string>
+    <string name="shabbat_shalom">Shabbat Shalom</string>
+    <string name="shabbat_candles">Candle lighting</string>
+    <string name="shabbat_havdalah">Havdalah %1$s</string>
+    <string name="np_title">Now playing</string>
+    <string name="np_paused">Paused</string>
 </resources>
