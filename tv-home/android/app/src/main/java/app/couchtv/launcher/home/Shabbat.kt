@@ -107,6 +107,9 @@ object Shabbat {
         JSONObject().put("lat", p.lat).put("lon", p.lon).put("candles", t.candles).put("havdalah", t.havdalah)
             .put("parasha", t.parasha ?: JSONObject.NULL).put("at", at).toString()
 
+    /** The saved times for [p] only, never a refresh (the native home's first frame). */
+    fun cached(p: Place, cache: HomeCache): ShabbatTimes? = fromCache(p, cache.get(KEY))?.first
+
     private fun fromCache(p: Place, json: String?): Pair<ShabbatTimes, Long>? = runCatching {
         val o = JSONObject(json ?: return null)
         if (o.getDouble("lat") != p.lat || o.getDouble("lon") != p.lon) null

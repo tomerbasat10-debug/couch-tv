@@ -38,6 +38,9 @@ object Weather {
     internal fun toCache(p: Place, n: Now): String =
         JSONObject().put("lat", p.lat).put("lon", p.lon).put("tempC", n.tempC).put("code", n.code).put("at", n.at).toString()
 
+    /** The saved reading for [p] only, never a refresh (the native home's first frame). */
+    fun cached(p: Place, cache: HomeCache): Now? = fromCache(p, cache.get(KEY))
+
     private fun fromCache(p: Place, json: String?): Now? = runCatching {
         val o = JSONObject(json ?: return null)
         if (o.getDouble("lat") != p.lat || o.getDouble("lon") != p.lon) null

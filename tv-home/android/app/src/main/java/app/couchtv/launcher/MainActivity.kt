@@ -2,6 +2,9 @@ package app.couchtv.launcher
 
 import android.app.Activity
 import app.couchtv.launcher.home.HomeData
+import app.couchtv.launcher.home.HomeMode
+import app.couchtv.launcher.home.HomeView
+import app.couchtv.launcher.home.WebScreens
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -73,6 +76,18 @@ class MainActivity : Activity() {
 
     private lateinit var root: FrameLayout
     private var web: WebView? = null
+    /**
+     * The native home (HomeView.kt), the default; null when this start shows the old web home instead (HomeMode:
+     * switched off, or CrashGuard found the native home crashing). With it, the page is only ever loaded for one
+     * web screen at a time ([webScreens], WebScreens.kt), with screen=[webScreen] in its address.
+     */
+    internal var homeView: HomeView? = null
+        private set
+    internal var webScreens: WebScreens? = null
+        private set
+    private var webScreen: String? = null
+    /** With the native home: the page is wanted only while a web screen is open. Without it: always. */
+    private fun webWanted() = homeView == null || webScreens?.isOpen == true
     private var fallback: View? = null
     private var pageReady = false
         set(value) {
@@ -129,13 +144,17 @@ class MainActivity : Activity() {
         // apply.sh starting the home on purpose (new settings) is always a fresh try.
         val start = startOf(intent, savedInstanceState != null)
         if (start != null && start.second == StartRules.Do.TAKE && StartRules.hasSettings(start.first)) CrashGuard.reset(this)
+        // The native home unless it is switched off or crashed twice lately (then the web home, as before). Asked
+        // first: a native home found failing clears the general count, so the web home opens rather than the TV's own.
+        val nativeHome = HomeMode.useNative(this)
         // Crashed twice in the last few minutes: stand aside for the TV's own home rather than
         // crash again, so the TV is never stuck going round (CrashGuard.kt). It tries again later.
         if (CrashGuard.standingAside(this) && CrashGuard.openStockHome(this)) {
             finish()
             return
         }
-        CrashGuard.started(this)
+        CrashGuard.nativeHome = nativeHome
+        if (nativeHome) CrashGuard.nativeStarted(this) else CrashGuard.started(this)
         main.postDelayed({ CrashGuard.settled(this) }, CrashGuard.SETTLE_MS)
         // Lets a computer inspect the page over ADB (chrome://inspect). Only reachable with ADB access.
         // Right after power on the TV's WebView can still be getting ready: never crash over it.
@@ -153,6 +172,15 @@ class MainActivity : Activity() {
             root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         } else setContentView(root)
         hideSystemBars()
+        if (nativeHome) {
+            // drawn from HomeCache and the saved still only: no package, network or Watch Next query before the first frame
+            val h = HomeView(this)
+            homeView = h
+            webScreens = WebScreens(this)
+            root.addView(h, MATCH)
+            h.focusHome()
+            root.post { if (!isFinishing && !isDestroyed) h.refresh() }
+        }
         // smart home (app.couchtv.ha): a new or removed doorbell restarts its watch; a phone that signed
         // in or saved (HaPhone.kt) makes the page read what is set up again, at once
         HomeAssistant.changed = { c -> Doorbell.start(c) }
@@ -160,7 +188,8 @@ class MainActivity : Activity() {
         if (start?.second == StartRules.Do.TAKE) take(start.first, starting = true)
         else if (start?.second == StartRules.Do.ASK) main.post { ask(start.first) }
         startPhonePage()   // option A only: the phone's Home settings page, from this TV (PhoneServer.kt)
-        io.execute { warmApps() }
+        // the web home's banners and app list ahead of time; the native home reads the apps itself after its first frame
+        if (homeView == null) io.execute { warmApps() }
         // An app installed, removed or renamed (or the TV's language changed): the list is read again,
         // in the background, instead of on every return to the home.
         listenForChanges(android.content.IntentFilter().apply {
@@ -181,20 +210,24 @@ class MainActivity : Activity() {
         // At power-on the page is often asked for before Wi-Fi is up: try again the moment it is.
         val netBack = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
-                main.post { if (waitingForNet) firstLoad.run() else if (loadFailed || offline) connect() }
+                main.post {
+                    homeView?.networkBack()   // the native home's weather and Shabbat times, now that they can be asked for
+                    if (waitingForNet) firstLoad.run() else if (loadFailed || offline) connect()
+                }
             }
         }
         val cm = getSystemService(android.net.ConnectivityManager::class.java)
         // No network yet (the TV just switched on): wait for Wi-Fi a moment before the first try,
         // rather than flash "the bridge isn't answering" for the few seconds Wi-Fi takes.
-        if (!alone() && !online(cm)) {
+        if (homeView == null && !alone() && !online(cm)) {
             waitingForNet = true
             main.postDelayed(firstLoadLater, NET_WAIT_MS)
         }
         if (Build.VERSION.SDK_INT >= 24) cm?.registerDefaultNetworkCallback(netBack)
         else cm?.registerNetworkCallback(   // Android 6: no "default network" call, ask for any network with internet
             android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netBack)
-        if (!waitingForNet) firstLoad.run()
+        // the web home loads now; the native home loads the page only when a web screen is opened
+        if (homeView == null && !waitingForNet) firstLoad.run()
     }
 
     // Load the last bridge that worked straight away; only probe the others if it fails.
@@ -230,11 +263,63 @@ class MainActivity : Activity() {
         // The remote's gear button, caught by KeyWatch: open the gear menu (a moment's wait in case
         // we were just brought forward from another app and the page is still settling).
         if (intent.getBooleanExtra("gear", false)) {
-            main.postDelayed({ js("window.tv && tv.settingsKey && tv.settingsKey()") }, 250)
+            if (homeView != null && webScreens?.isOpen != true) main.postDelayed({ openWebScreen("settings") }, 250)
+            else main.postDelayed({ js("window.tv && tv.settingsKey && tv.settingsKey()") }, 250)
             return
         }
         // HOME pressed while we are already in front: back to the first tile.
-        js("window.tv && tv.home()")
+        homePressed()
+    }
+
+    /**
+     * Home (a HOME intent while in front, or FireWatch bringing the home back): the web home goes back to its first
+     * tile (tv.home()). The native home closes any web screen, its More apps grid and menus, and focuses the first
+     * Dock tile. The kids screen is the exception: it stays, and the page is told Home, as the web home did.
+     */
+    internal fun homePressed() {
+        val h = homeView ?: run { js("window.tv && tv.home()"); return }
+        val ws = webScreens
+        if (ws?.isOpen == true && ws.screen == "kids") { js("window.tv && tv.home()"); return }
+        ws?.close()
+        h.home()
+    }
+
+    /** The native home opens a web screen (WebScreens.SCREENS); nothing happens with the web home. */
+    internal fun openWebScreen(screen: String) {
+        val h = homeView ?: return
+        val ws = webScreens ?: return
+        ws.open(screen)
+        if (ws.isOpen) h.webOpened()
+    }
+
+    /**
+     * WebScreens' page loader: MainActivity's own (webView / makeWebView with its JS interfaces, showWeb and
+     * showOffline), with screen=<name> added to the page's address.
+     */
+    internal fun webScreensLoader(): WebScreens.Loader = object : WebScreens.Loader {
+        override fun create(): View? = webView()
+        override fun load(web: View, screen: String) {
+            webScreen = screen
+            (web as? WebView)?.let { it.onResume(); it.resumeTimers() }   // paused when it was last hidden
+            main.removeCallbacks(retry)
+            val saved = prefs.getString("bridge", null)
+            if (alone()) showOffline() else if (saved != null) showWeb(saved) else connect()
+        }
+        override fun hidden(web: View) {
+            main.removeCallbacks(retry)
+            if (web === this@MainActivity.web) js("window.tv && tv.pause && tv.pause()")
+            (web as? WebView)?.let { it.onPause(); it.pauseTimers() }
+        }
+        override fun destroy(web: View) {
+            main.removeCallbacks(retry)
+            root.removeView(web)
+            if (web === this@MainActivity.web) { this@MainActivity.web = null; pageReady = false; loadFailed = false; offline = false }
+            (web as? WebView)?.let { runCatching { it.destroy() } }
+        }
+        override fun closed() {
+            webScreen = null
+            homeView?.webClosed()
+        }
     }
 
     override fun onResume() {
@@ -243,7 +328,9 @@ class MainActivity : Activity() {
         WakeReturn.oursResumed(this)
         WakeMask.homeChanged()
         // the page's timers and script were paused while another app or the screensaver was in front
-        web?.resumeTimers(); web?.onResume()
+        // (with the native home, only a web screen that is open; a hidden one stays paused until it is destroyed)
+        if (webWanted()) { web?.resumeTimers(); web?.onResume() }
+        homeView?.resume()
         restoreTimeout(resume = true)   // back in front: the normal screen timeout goes back (not for the first moments of a press, see ambientAt)
         hideSystemBars()
         // Back within a moment of opening a channel card: the app crashed on the way in (see
@@ -255,18 +342,23 @@ class MainActivity : Activity() {
         // Whatever copy is showing was told to pause (onPause): tell it the home is back. Option B's
         // saved copy (offline, the computer away) took the connect() branch below without a resume,
         // which left the page's own pause flag set and its clock stopped for good.
-        if (pageReady) js("window.tv && tv.resume()")
-        if (pageReady && offline && alone()) {
-            // option A: the built-in copy is the home, nothing to look for
-        } else if (pageReady && !offline) {
-            // the computer may have gone off while the page was open: then the saved copy takes over
-            val base = prefs.getString("bridge", null)
-            if (base != null && hasOffline()) io.execute {
-                if (!reachable(base)) main.post { if (resumed && !offline) { showOffline(); later(OFFLINE_RETRY_MS) } }
-            }
-        } else if (offline || fallback != null) connect()
-        if (!HomeData.hasAppCache()) io.execute { warmApps() }   // otherwise the package receiver below keeps the list fresh
-        io.execute { watchNextCache = HomeData.readWatchNext(this).toString() }   // off the page's thread: TV.watchNext() answers from here
+        // (the native home with no web screen open: no page to look after)
+        if (webWanted()) {
+            if (pageReady) js("window.tv && tv.resume()")
+            if (pageReady && offline && alone()) {
+                // option A: the built-in copy is the home, nothing to look for
+            } else if (pageReady && !offline) {
+                // the computer may have gone off while the page was open: then the saved copy takes over
+                val base = prefs.getString("bridge", null)
+                if (base != null && hasOffline()) io.execute {
+                    if (!reachable(base)) main.post { if (resumed && !offline) { showOffline(); later(OFFLINE_RETRY_MS) } }
+                }
+            } else if (offline || fallback != null) connect()
+        }
+        if (homeView == null) {   // the native home reads its apps and Watch Next itself (HomeView.refresh)
+            if (!HomeData.hasAppCache()) io.execute { warmApps() }   // otherwise the package receiver below keeps the list fresh
+            io.execute { watchNextCache = HomeData.readWatchNext(this).toString() }   // off the page's thread: TV.watchNext() answers from here
+        }
         Updater.resumed(this)   // the daily look for a new release (Home settings, Updates)
         // Some TVs (a Hisense Google TV) stop the on-TV app (option C) in standby and refuse
         // to restart it by themselves. Its BootReceiver is exported and starts its server on any
@@ -277,6 +369,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (CrashGuard.nativeHome && homeView != null) CrashGuard.nativeHome = false
+        webScreens?.destroyNow()
         if (SpotifyMediaListener.onStateChangedListener === spotifyPush) SpotifyMediaListener.onStateChangedListener = null
         spotifyPush = null
         runCatching { unregisterReceiver(packageChanged) }
@@ -297,6 +391,7 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) {}
         restoreTimeout(dream = true)   // the screensaver covered the home: timeout goes back
+        homeView?.pause()   // the aerial stops and frees its decoder, the minute and 15 s ticks stop
         js("window.tv && tv.pause && tv.pause()")   // the video background stops while an app is in front
         // Nothing of the home can be seen now: stop the page's timers (its clock, its polls of the
         // bridge, scene changes) and its script until onResume. On a Fire TV Cube (2 GB) the page
@@ -310,6 +405,7 @@ class MainActivity : Activity() {
     private fun wakeContentReady(token: Any, ownDialog: Boolean): Boolean {
         if (!resumed || isFinishing || isDestroyed) return false
         if (ownDialog || fallback?.isShown == true) return true
+        if (!webWanted()) return homeView?.isShown == true   // the native home draws at once from what it has
         val w = web ?: return false
         if (!pageReady || !w.isShown) return false
         val frame = wakeFrame
@@ -373,6 +469,11 @@ class MainActivity : Activity() {
         // The remote's Settings/gear key: couch-tv's own gear menu (Home settings or TV settings).
         // The WebView does not pass KEYCODE_SETTINGS on to the page, so it is caught here.
         if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
+            // the native home with no web screen open: Home settings, as a web screen
+            if (homeView != null && webScreens?.isOpen != true) {
+                if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) openWebScreen("settings")
+                return true
+            }
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0 && pageReady) js("window.tv && tv.settingsKey && tv.settingsKey()")
             return true
         }
@@ -384,6 +485,27 @@ class MainActivity : Activity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_TV, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_CHANNEL_UP,
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_TV_INPUT -> return false
+        }
+        // The native home: its own views take every key (HomeView), Back included, and it never exits on Back. A
+        // web screen that is open has the keys as the page always had; a page not loaded yet is closed by Back.
+        homeView?.let { h ->
+            val ws = webScreens
+            if (ws?.isOpen == true) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && !pageReady) {
+                    if (event.action == KeyEvent.ACTION_UP) ws.close()
+                    return true
+                }
+            } else {
+                h.noteKey()
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    // never Activity's own Back (it would finish the home): the views have it, or nobody does
+                    runCatching { window.superDispatchKeyEvent(event) }
+                    return true
+                }
+                if (super.dispatchKeyEvent(event)) return true
+                if (!h.hasFocus() && event.action == KeyEvent.ACTION_DOWN) { h.focusHome(); return true }   // the keys always find the home
+                return false
+            }
         }
         // The home screen never exits on BACK; the page decides what BACK means.
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -427,6 +549,7 @@ class MainActivity : Activity() {
         if (starting) return
         if (settings) {
             startPhonePage()   // a computer added: its own page from now on, this one stops (none: it starts)
+            if (homeView != null) { homeView?.refresh(); return }   // the native home reads the new settings; the page loads when a screen opens
             pageReady = false
             offline = false
             connect()
@@ -556,6 +679,7 @@ class MainActivity : Activity() {
     }
 
     private fun connect() {
+        if (!webWanted()) return   // the native home with no web screen open: no page to find
         if (probing) return
         if (alone()) {
             if (!offline || web == null) showOffline()
@@ -603,8 +727,9 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- the page
 
     /** The page's WebView, or null while the TV's WebView cannot start (then the app grid shows). */
-    private fun webView(): WebView? = web ?: try {
-        makeWebView().also { web = it; root.addView(it, 0, MATCH); CrashGuard.install(this) }
+    private fun webView(): WebView? = web ?: if (!webWanted()) null else try {
+        // the web home sits under everything else in root; a web screen goes over the native home
+        makeWebView().also { web = it; root.addView(it, if (homeView != null) root.childCount else 0, MATCH); CrashGuard.install(this) }
     } catch (e: Throwable) {
         android.util.Log.w("couchtv", "WebView not ready, showing the app grid: ${e.message}")
         showFallback()
@@ -613,6 +738,7 @@ class MainActivity : Activity() {
     }
 
     private fun showWeb(base: String) {
+        if (!webWanted()) return
         val w = webView() ?: return
         loadFailed = false
         offline = false
@@ -622,6 +748,7 @@ class MainActivity : Activity() {
         val q = mutableListOf<String>()
         if (!tv.isNullOrEmpty()) q.add("tv=$tv")
         if (!key.isNullOrEmpty()) q.add("key=$key")
+        webScreen?.let { q.add("screen=$it") }   // the native home's web screen (app.js opens it, and closeWeb() when it is closed)
         val qs = if (q.isEmpty()) "" else "?" + q.joinToString("&")
         w.loadUrl("$base/tv/$qs")
         // Never a blank screen: if the page is slow, show the app grid until it arrives.
@@ -653,8 +780,10 @@ class MainActivity : Activity() {
                 if (!loadFailed && url.startsWith("http")) {
                     pageReady = true
                     removeFallback()
-                    view.visibility = View.VISIBLE
-                    view.requestFocus()
+                    if (webWanted()) {   // a web screen closed while it loaded stays hidden
+                        view.visibility = View.VISIBLE
+                        view.requestFocus()
+                    }
                     WakeMask.homeChanged()
                     // the live page is up: bring the saved copy up to date if the page changed
                     if (!offline) prefs.getString("bridge", null)?.let { b -> io.execute { syncOffline(b) } }
@@ -729,6 +858,7 @@ class MainActivity : Activity() {
                 view.destroy()
                 web = null
                 pageReady = false
+                webScreens?.let { it.lost(view); return true }   // the native home: back to it, the page loads on the next screen
                 connect()
                 return true
             }
@@ -750,6 +880,11 @@ class MainActivity : Activity() {
      * from the old one (its cache included), so changes on the computer show without a force-stop.
      */
     private fun restartPage() {
+        homeView?.let { h ->   // the native home: no web home to restart; the web screen goes and the home reads everything again
+            webScreens?.destroyNow()
+            h.refresh()
+            return
+        }
         main.removeCallbacks(retry)
         web?.let { root.removeView(it); it.clearCache(true); it.destroy() }
         web = null
@@ -780,13 +915,14 @@ class MainActivity : Activity() {
      * computer off), or the copy built into the app (option A, or B before the bridge first answered).
      */
     private fun showOffline() {
+        if (!webWanted()) return
         if (!hasOffline()) { showFallback(); return }
         val w = webView() ?: return
         loadFailed = false
         offline = true
         val tv = prefs.getString("tv", null)
         w.loadUrl("http://$OFFLINE_HOST/tv/index.html?offline=1" + (if (alone()) "&alone=1" else "") +
-            if (tv.isNullOrEmpty()) "" else "&tv=$tv")
+            (if (tv.isNullOrEmpty()) "" else "&tv=$tv") + (webScreen?.let { "&screen=$it" } ?: ""))
     }
 
     /** Copies the bridge's home page files when they changed (the bridge's fingerprint says so). */
@@ -889,6 +1025,10 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- what the page can ask for
 
     inner class Native {
+        /** The page's web screen (?screen=) was closed: back to the native home (WebScreens.close). */
+        @JavascriptInterface
+        fun closeWeb() { main.post { webScreens?.close() } }
+
         @JavascriptInterface
         fun fotmobScores(): String = fotMobScores.current()
         @JavascriptInterface
@@ -1716,7 +1856,10 @@ class MainActivity : Activity() {
         else registerReceiver(packageChanged, filter)
     }
     private val packageChanged = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: Intent) { io.execute { warmApps() } }
+        override fun onReceive(c: android.content.Context, i: Intent) {
+            if (homeView != null) io.execute { runCatching { HomeData.refreshApps(this@MainActivity) }; main.post { homeView?.refreshApps() } }
+            else io.execute { warmApps() }
+        }
     }
     /** Android's Watch Next rows as the page last asked for them (JSON), kept up to date off the page's thread. */
     @Volatile private var watchNextCache: String? = null
@@ -1835,7 +1978,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setNativeSleepTimer(minutes: Int): Boolean {
+    internal fun setNativeSleepTimer(minutes: Int): Boolean {
         nativeSleepTimer?.let { main.removeCallbacks(it) }
         nativeSleepTimer = null
         if (minutes <= 0) {
@@ -1857,7 +2000,7 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun getNativeSleepMinutes(): Int {
+    internal fun getNativeSleepMinutes(): Int {
         if (nativeSleepEndMs <= 0L) return 0
         val diff = nativeSleepEndMs - System.currentTimeMillis()
         if (diff <= 0L) return 0
@@ -2077,6 +2220,7 @@ class MainActivity : Activity() {
 
     private fun showFallback() {
         if (fallback != null) return
+        if (homeView != null) return   // the native home is never stuck: no app grid over it
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
 
@@ -2191,7 +2335,7 @@ class MainActivity : Activity() {
         /** What onNewIntent does for a Home press, for when FireWatch brought the home back without a new intent. */
         fun backToFirstTile() {
             val a = shown?.get() ?: return
-            a.main.post { if (!a.isFinishing && !a.isDestroyed) a.js("window.tv && tv.home()") }
+            a.main.post { if (!a.isFinishing && !a.isDestroyed) a.homePressed() }
         }
 
         /** A TV's name, as apply.sh passes it: small letters, digits and dashes. */

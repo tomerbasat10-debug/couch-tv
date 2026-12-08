@@ -19,6 +19,11 @@ import android.util.Log
  *
  * The TV's own home stays installed and switched on (apply.sh never switches it off), so there is
  * always one to stand aside to.
+ *
+ * The native home (MainActivity with HomeView) keeps its own count: a crash or an unsettled start while it is the
+ * home is written under "native_crashes" / "native_starts" instead. Two of either within WINDOW_MS and the native
+ * home is off for this version of the app ([nativeFailed]): the next start loads the old web home instead, and
+ * the general count is cleared so that start is not stood aside. A new version or apply.sh's settings try it again.
  */
 object CrashGuard {
     private const val PREFS = "crash_guard"
@@ -28,12 +33,14 @@ object CrashGuard {
     private const val LIMIT = 2
 
     @Volatile private var recorded = false   // one crash is one record, however many recorders are in the chain
+    /** True while the native home is the screen (MainActivity sets it): a crash then counts against the native home. */
+    @Volatile var nativeHome = false
 
     private class Recorder(val app: Context, val before: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(t: Thread, e: Throwable) {
             if (!recorded) {
                 recorded = true
-                runCatching { add(app, "crashes") }
+                runCatching { add(app, if (nativeHome) "native_crashes" else "crashes") }
             }
             before?.uncaughtException(t, e)
         }
@@ -51,7 +58,7 @@ object CrashGuard {
 
     /** A fresh try: apply.sh sent new settings, or a new version of the app was installed. */
     fun reset(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").remove("crashes").commit() }
+        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_starts").remove("native_crashes").remove("native_failed").commit() }
     }
 
     /** The home is starting fresh: written down until settled() says it lived. */
@@ -59,8 +66,32 @@ object CrashGuard {
 
     /** The home has run SETTLE_MS without dying: its start was a good one. */
     fun settled(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").apply() }
+        runCatching { prefs(c).edit().remove("starts").remove("native_starts").apply() }
     }
+
+    /** The native home is starting: written down until settled() says it lived. */
+    fun nativeStarted(c: Context) { runCatching { add(c, "native_starts") } }
+
+    /**
+     * True when the native home crashed (or failed to settle) twice within WINDOW_MS on this version of the app:
+     * MainActivity then loads the old web home. The first time it is found, the general count is cleared, so the
+     * web home opens instead of the TV's own home standing in.
+     */
+    fun nativeFailed(c: Context): Boolean = runCatching {
+        val p = prefs(c)
+        if (p.getLong("native_failed", -1L) == BuildConfig.VERSION_CODE.toLong()) return@runCatching true
+        val now = System.currentTimeMillis()
+        val failed = listOf("native_crashes", "native_starts").any { key ->
+            val recent = times(p.getString(key, "")).filter { it <= now && now - it < WINDOW_MS }
+            recent.size >= LIMIT
+        }
+        if (failed) {
+            Log.w("couchtv.guard", "the native home crashed twice lately: the web home is the home on this version")
+            p.edit().putLong("native_failed", BuildConfig.VERSION_CODE.toLong())
+                .remove("native_crashes").remove("native_starts").remove("starts").remove("crashes").commit()
+        }
+        failed
+    }.getOrDefault(false)
 
     /** True while couch-tv has crashed too often lately, so the TV's own home should be on screen. */
     fun standingAside(c: Context): Boolean = runCatching {

@@ -19,4 +19,6 @@
     <string name="shabbat_havdalah">הבדלה %1$s</string>
     <string name="np_title">מתנגן כעת</string>
     <string name="np_paused">מושהה</string>
+    <string name="sleep_off">כבוי</string>
+    <string name="sleep_minutes">%1$d דקות</string>
 </resources>

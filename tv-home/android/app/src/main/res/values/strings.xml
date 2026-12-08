@@ -23,4 +23,6 @@
     <string name="shabbat_havdalah">Havdalah %1$s</string>
     <string name="np_title">Now playing</string>
     <string name="np_paused">Paused</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_minutes">%1$d minutes</string>
 </resources>

@@ -504,6 +504,19 @@ class DockView(
         g.requestFocus()
     }
 
+    /**
+     * The Home key (HomeView.home): More apps and the menu close, an app being moved is put back, and the focus goes to
+     * the first tile.
+     */
+    internal fun focusFirst() {
+        if (menu.isShowing) menu.hide()
+        closeMore()
+        if (lifting != null) bind(apps)
+        focusIndex = 0
+        paint(false)
+        runCatching { onFocus(focusedKey) }
+    }
+
     internal fun closeMore() {
         val g = grid ?: return
         grid = null

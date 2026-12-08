@@ -25,6 +25,8 @@ data class HomeSettings(
     val hidden: Set<String>,
     val language: String?,
     val weather: Place?,
+    /** app.js WX_F: ST.wx_unit, else config home.wx_unit, is "f". */
+    val fahrenheit: Boolean = false,
 ) {
     companion object {
         val DEFAULT = HomeSettings(
@@ -113,6 +115,7 @@ data class HomeSettings(
                 hidden = hidden,
                 language = nonEmpty(st, "lang") ?: nonEmpty(home, "language"),
                 weather = weather,
+                fahrenheit = (nonEmpty(st, "wx_unit") ?: nonEmpty(home, "wx_unit")) == "f",
             )
         }.getOrDefault(DEFAULT)
 
@@ -149,6 +152,20 @@ data class HomeSettings(
             }
             ordered.map { it.second }
         }.getOrDefault(emptyList())
+
+        /**
+         * The names of the people with kids mode set up (config.json people[].kids_mode with a PIN: kids.js modeOf's pin_hash and pin_salt, or apply.sh's pin):
+         * choosing one opens the web kids screen.
+         */
+        fun kidsPeople(c: Context): Set<String> = runCatching {
+            val arr = config(c).optJSONArray("people") ?: return@runCatching emptySet<String>()
+            (0 until arr.length()).mapNotNull {
+                val o = arr.optJSONObject(it) ?: return@mapNotNull null
+                val m = o.optJSONObject("kids_mode") ?: return@mapNotNull null
+                val pin = (nonEmpty(m, "pin_hash") != null && nonEmpty(m, "pin_salt") != null) || m.opt("pin") != null
+                if (pin) nonEmpty(o, "name") else null
+            }.toSet()
+        }.getOrDefault(emptySet())
 
         /** Who is watching: tvhome.who is a plain name (the web keeps the same plain string in localStorage). */
         fun who(c: Context): String? = pageRaw(c, "tvhome.who")?.takeIf { it.isNotEmpty() }
