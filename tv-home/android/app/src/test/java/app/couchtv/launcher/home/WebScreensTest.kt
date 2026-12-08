@@ -40,8 +40,13 @@ class WebScreensTest {
         var created = 0
         var destroyed = 0
         var closed = 0
+        /** How many create() calls fail first (the TV's WebView cannot start). */
+        var failFirst = 0
         val loads = ArrayList<String>()
-        override fun create(): View { created++; return View(c) }
+        val covers = ArrayList<Boolean>()
+        val coverOn get() = covers.lastOrNull() == true
+        override fun create(): View? { created++; return if (failFirst-- > 0) null else View(c) }
+        override fun cover(on: Boolean) { covers.add(on) }
         override fun load(web: View, screen: String) { loads.add(screen) }
         override fun destroy(web: View) { destroyed++ }
         override fun closed() { closed++ }
@@ -50,6 +55,7 @@ class WebScreensTest {
     private val main get() = shadowOf(Looper.getMainLooper())
 
     @Before fun quiet() {
+        CrashGuard.bootId = { "boot" }
         HomeView.executor = Executor { it.run() }
         DockIcons.executor = Executor { }
         Posters.resetForTest(); Posters.executor = Executor { }; Posters.topExecutor = Executor { }
@@ -64,6 +70,9 @@ class WebScreensTest {
     }
 
     @After fun reset() {
+        CrashGuard.elapsed = { android.os.SystemClock.elapsedRealtime() }
+        CrashGuard.bootId = { "boot" }
+        CrashGuard.reset(ctx)
         HomeView.executor = Executor { it.run() }
         Weather.resetForTest(); Shabbat.resetForTest(); AerialPlayer.resetForTest(); DockIcons.resetForTest()
         CrashGuard.nativeHome = false
@@ -210,9 +219,12 @@ class WebScreensTest {
         ctx.getSharedPreferences("home", Context.MODE_PRIVATE).edit().clear().commit()
         assertFalse(HomeMode.switchedOff(ctx))
 
-        // two native-home crashes inside CrashGuard's window: the next start is the web home, not the TV's own
+        // two native-home crashes inside CrashGuard's window (each also an unsettled start): the next start is the web
+        // home, not the TV's own
+        CrashGuard.bootId = { "boot" }
         CrashGuard.nativeHome = true
-        CrashGuard.nativeStarted(ctx); CrashGuard.nativeStarted(ctx)
+        CrashGuard.started(ctx); CrashGuard.nativeCrash(ctx, RuntimeException("1"))
+        CrashGuard.started(ctx); CrashGuard.nativeCrash(ctx, RuntimeException("2"))
         CrashGuard.nativeHome = false
         c = start()
         assertNull(c.get().homeView)
@@ -220,10 +232,204 @@ class WebScreensTest {
         url = findWeb(c.get().window.decorView)?.let { shadowOf(it).lastLoadedUrl }
         assertTrue("the old web home loads: $url", url != null && url.contains("/tv/index.html"))
         c.pause().stop().destroy()
-        // and it stays the web home on this version
+        // and it stays the web home for now; apply.sh's settings end it
         assertTrue(CrashGuard.nativeFailed(ctx))
         assertFalse(HomeMode.useNative(ctx))
         CrashGuard.reset(ctx)
         assertTrue(HomeMode.useNative(ctx))
+    }
+
+    // ---------------- the crash fallback (fix round 1) ----------------
+
+    private fun twoCrashes() {
+        CrashGuard.nativeHome = true
+        CrashGuard.nativeCrash(ctx, RuntimeException("1"))
+        CrashGuard.nativeCrash(ctx, RuntimeException("2"))
+        CrashGuard.nativeHome = false
+    }
+
+    @Test fun crashFallbackEndsAfterSixHours() {
+        var up = 1_000_000L
+        CrashGuard.elapsed = { up }
+        CrashGuard.bootId = { "boot" }
+        twoCrashes()
+        assertFalse("two crashes: the web home", HomeMode.useNative(ctx))
+        up += CrashGuard.NATIVE_OFF_MS - 1
+        assertFalse(HomeMode.useNative(ctx))
+        up += 1
+        assertTrue("six hours on: the native home again", HomeMode.useNative(ctx))
+        assertEquals(6 * 60 * 60_000L, CrashGuard.NATIVE_OFF_MS)
+    }
+
+    @Test fun crashFallbackEndsAtNextBoot() {
+        var boot = "count:7"
+        CrashGuard.elapsed = { 5_000L }
+        CrashGuard.bootId = { boot }
+        twoCrashes()
+        assertFalse(HomeMode.useNative(ctx))
+        boot = "count:8"
+        assertTrue("a new boot: the native home again", HomeMode.useNative(ctx))
+    }
+
+    @Test fun onlyNativeHomeCrashesCount() {
+        // unsettled starts (the memory killer behind Netflix) never count against the native home
+        CrashGuard.nativeHome = true
+        repeat(3) { CrashGuard.started(ctx) }
+        assertTrue(HomeMode.useNative(ctx))
+        // nor a crash of another part of the app (FireWatch, Doorbell, a server thread) ...
+        val elsewhere = RuntimeException("x").apply { stackTrace = arrayOf(StackTraceElement("app.couchtv.launcher.FireWatch", "onAccessibilityEvent", "FireWatch.kt", 1)) }
+        // ... nor one in the Native bridge a web screen's page calls
+        val bridge = RuntimeException("y").apply { stackTrace = arrayOf(StackTraceElement("app.couchtv.launcher.MainActivity\u0024Native", "keep", "MainActivity.kt", 1)) }
+        repeat(2) { CrashGuard.nativeCrash(ctx, elsewhere); CrashGuard.nativeCrash(ctx, bridge) }
+        assertTrue(HomeMode.useNative(ctx))
+        // nor the home's own crash while it is not the active home (an app or a web screen in front)
+        CrashGuard.nativeHome = false
+        repeat(2) { CrashGuard.nativeCrash(ctx, RuntimeException("z")) }
+        assertTrue(HomeMode.useNative(ctx))
+        // MainActivity's own code does count
+        CrashGuard.nativeHome = true
+        val main = RuntimeException("m").apply { stackTrace = arrayOf(StackTraceElement("app.couchtv.launcher.MainActivity", "onResume", "MainActivity.kt", 1)) }
+        repeat(2) { CrashGuard.nativeCrash(ctx, main) }
+        CrashGuard.nativeHome = false
+        assertFalse(HomeMode.useNative(ctx))
+    }
+
+    // ---------------- kids never fall back to the full home (fix round 1) ----------------
+
+    private fun press(a: MainActivity, code: Int) {
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+    }
+
+    @Test fun kidsBackWhileLoadingIsIgnored() {
+        val c = start()
+        val a = c.get()
+        a.openWebScreen("kids")
+        main.idle()
+        val ws = a.webScreens!!
+        assertTrue("the page has not loaded", ws.loading)
+        val web = findWeb(a.window.decorView)!!
+        assertEquals("not seen until its page is up", 0f, web.alpha)
+        press(a, android.view.KeyEvent.KEYCODE_BACK)
+        press(a, android.view.KeyEvent.KEYCODE_BACK)
+        main.idle()
+        assertTrue("Back does not drop the child on the home", ws.isOpen)
+        assertEquals(WebScreens.KIDS, ws.screen)
+        // the cover has the keys, not the Dock
+        assertFalse(a.homeView!!.hasFocus())
+        // Home while it loads asks for kids again, never the home
+        c.newIntent(homeIntent())
+        main.idle()
+        assertTrue(ws.isOpen)
+        assertEquals(WebScreens.KIDS, ws.screen)
+        // the page is up: the cover goes and it is seen
+        ws.shown(web)
+        assertEquals(1f, web.alpha)
+        assertFalse(ws.loading)
+        // any other screen still closes on Back while it loads
+        ws.close()
+        a.openWebScreen("settings")
+        main.idle()
+        assertTrue(ws.loading)
+        press(a, android.view.KeyEvent.KEYCODE_BACK)
+        main.idle()
+        assertFalse(ws.isOpen)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun kidsLostRetriesUnderCover() {
+        val f = FakeLoader(ctx)
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("kids")
+        val w = ws.web!!
+        ws.shown(w)
+        assertFalse(f.coverOn)
+        ws.lost(w)   // the renderer was killed
+        assertTrue("kids stays open", ws.isOpen)
+        assertTrue("under the cover", f.coverOn)
+        assertEquals(0, f.closed)
+        assertNull(ws.web)
+        main.idleFor(Duration.ofMillis(WebScreens.KIDS_FIRST_MS))
+        assertEquals("loaded again", 2, f.created)
+        assertEquals(listOf("kids", "kids"), f.loads)
+        assertTrue(ws.loading)
+        // any other screen gives the home back when lost
+        ws.close()
+        ws.open("settings")
+        ws.lost(ws.web!!)
+        assertFalse(ws.isOpen)
+        assertFalse(f.coverOn)
+    }
+
+    @Test fun kidsWebViewStartFailureRetriesWithBackoff() {
+        val f = FakeLoader(ctx)
+        f.failFirst = 3
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("kids")
+        assertTrue(ws.isOpen)
+        assertTrue(f.coverOn)
+        assertEquals(1, f.created)
+        main.idleFor(Duration.ofMillis(1_000))   // 1 s
+        assertEquals(2, f.created)
+        main.idleFor(Duration.ofMillis(1_999))
+        assertEquals("then 2 s", 2, f.created)
+        main.idleFor(Duration.ofMillis(1))
+        assertEquals(3, f.created)
+        main.idleFor(Duration.ofMillis(4_000))   // then 4 s: it starts
+        assertEquals(4, f.created)
+        assertNotNull(ws.web)
+        assertEquals(listOf("kids"), f.loads)
+        assertTrue("still covered until the page is up", f.coverOn)
+        // a screen other than kids gives up at once
+        val g = FakeLoader(ctx)
+        g.failFirst = 1
+        val other = WebScreens(g, Handler(Looper.getMainLooper()))
+        other.open("settings")
+        assertFalse(other.isOpen)
+        assertFalse(g.coverOn)
+    }
+
+    @Test fun reopenedWebViewUnseenUntilItsPageIsUp() {
+        val f = FakeLoader(ctx)
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("settings")
+        val w = ws.web!!
+        ws.shown(w)
+        assertEquals(1f, w.alpha)
+        ws.close()
+        ws.open("ask")   // inside the grace period: the same WebView, still holding the settings page
+        assertSame(w, ws.web)
+        assertEquals(0f, w.alpha)
+        assertTrue(f.coverOn)
+        ws.shown(w)
+        assertEquals(1f, w.alpha)
+        assertFalse(f.coverOn)
+    }
+
+    // ---------------- warm return and teardown (fix round 1) ----------------
+
+    @Test fun warmReturnDoesNotReadAppsAgain() {
+        val c = start()
+        val home = c.get().homeView!!
+        assertEquals("the first refresh reads the apps", 1, home.appReads)
+        c.pause(); c.resume()
+        main.idle()
+        assertEquals("a return within 10 minutes does not", 1, home.appReads)
+        home.refreshApps()   // the package receiver
+        assertEquals(2, home.appReads)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun destroyWithWebOpenDoesNotRefresh() {
+        val c = start()
+        val a = c.get()
+        val home = a.homeView!!
+        a.openWebScreen("settings")
+        main.idle()
+        val before = home.refreshes
+        c.pause().stop().destroy()
+        main.idle()
+        assertEquals("nothing redrawn on the way out", before, home.refreshes)
+        assertFalse(a.webScreens!!.isOpen)
     }
 }

@@ -66,6 +66,18 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     /** Screen off (the quick button): the next key wakes the screen and does nothing else. */
     internal var screenOff = false
         private set
+    /** The apps must be read again (first refresh, or the package receiver fired); else only after [APPS_STALE_MS]. */
+    private var appsDirty = true
+    private var appsAt = Long.MIN_VALUE / 2
+    /** How many times the apps were read (tests). */
+    internal var appReads = 0
+        private set
+    /** How many times [refresh] ran (tests). */
+    internal var refreshes = 0
+        private set
+    /** [release] ran: the activity is going, nothing is drawn or posted any more. */
+    private var released = false
+    private fun alive() = !released && !a.isDestroyed
 
     val background = BackgroundView(a)
     val cards = CardsView(a, onOpenPlaying = { pkg -> a.launchPackage(pkg) }, onOpenWeb = { s -> a.openWebScreen(s) })
@@ -117,9 +129,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         dock.onSettings = { a.openWebScreen("settings") }
         dock.onInfo = { p -> a.showAppInfo(p) }
         dock.onUninstall = { p -> a.uninstallApp(p) }
-        // the still only: the aerial starts with the first refresh, after the first frame
-        background.pause()
-        background.show(settings)
+        // the still only, decoded once: the aerial starts with the first refresh, after the first frame
+        background.showStill(settings)
         showCached()
     }
 
@@ -135,11 +146,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     fun resume() {
         resumed = true
         unlisten?.invoke()
-        unlisten = NowPlaying.listen { p -> playing = p; runCatching { bindCards() } }
+        unlisten = NowPlaying.listen { p -> if (alive()) { playing = p; runCatching { bindCards() } } }
         playing = NowPlaying.current()
         if (firstDone) {
             if (!covered) background.resume()
-            refresh()
+            refresh(warm = true)
         }
         main.removeCallbacks(tick)
         main.postDelayed(tick, SYNC_MS)
@@ -157,15 +168,20 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /**
-     * Reads everything again: the settings (a web screen may have changed them), then the apps, Watch Next and what
-     * the TV can do off the main thread, saved to [HomeCache]; the weather and Shabbat times when due.
+     * Reads everything again: the settings (a web screen may have changed them), Watch Next, and the apps and what the
+     * TV can do when they may have changed (the package receiver fired, or [APPS_STALE_MS] went by), off the main
+     * thread and saved to [HomeCache]; the weather and Shabbat times when due. The background is set again only when
+     * its setting changed. [warm]: resume() already brought the background back.
      */
-    fun refresh() {
+    fun refresh(warm: Boolean = false) {
+        if (!alive()) return
+        refreshes++
         val first = !firstDone
         firstDone = true
+        val before = settings.background
         settings = HomeSettings.read(a)
-        runCatching { background.show(settings) }
-        if (first && resumed && !covered) background.resume()
+        if (settings.background != before) runCatching { background.show(settings) }
+        if (first && resumed && !covered && !warm) background.resume()
         bindAll(System.currentTimeMillis())
         loadRemote()
         loadLocal()
@@ -177,7 +193,17 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /** An app was installed, removed or changed (MainActivity's package receiver already read the list again). */
-    fun refreshApps() = loadLocal()
+    fun refreshApps() {
+        appsDirty = true
+        loadLocal()
+    }
+
+    /** The activity is going (onDestroy): Now playing and the ticks stop, and nothing posted is drawn any more. */
+    fun release() {
+        released = true
+        unlisten?.invoke(); unlisten = null
+        main.removeCallbacks(tick)
+    }
 
     /** The network is back: the weather and Shabbat times, if they are due. */
     fun networkBack() = runCatching { loadRemote() }
@@ -192,6 +218,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     /** A web screen closed: the settings it may have changed show now, the aerial plays again, and the keys come back. */
     fun webClosed() {
+        if (!alive()) return
         covered = false
         if (resumed && firstDone) background.resume()
         refresh()
@@ -295,25 +322,30 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private fun loadRemote() {
         val p = settings.weather
         if (p == null) { weather = null; shabbat = null; return }
-        weather = Weather.load(a, p, cache, onFresh = { n -> main.post { weather = n; runCatching { bindTop() } } })
-        shabbat = if (settings.shabbat) Shabbat.load(p, cache, onFresh = { t -> main.post { shabbat = t; runCatching { bindCards() } } }) else null
+        weather = Weather.load(a, p, cache, onFresh = { n -> main.post { if (alive()) { weather = n; runCatching { bindTop() } } } })
+        shabbat = if (settings.shabbat) Shabbat.load(p, cache, onFresh = { t -> main.post { if (alive()) { shabbat = t; runCatching { bindCards() } } } }) else null
         runCatching { bindTop() }
     }
 
     /** The apps, Watch Next and what the TV can do, read off the main thread and saved for the next cold start. */
     private fun loadLocal() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val withApps = appsDirty || now - appsAt >= APPS_STALE_MS
+        if (withApps) { appsDirty = false; appsAt = now; appReads++ }
         executor.execute {
-            val fresh = runCatching { HomeData.apps(a) }.getOrNull()
+            val fresh = if (withApps) runCatching { HomeData.apps(a) }.getOrNull() else null
             val wn = runCatching { HomeData.watchNext(a) }.getOrNull()
-            val tvos = a.Native()
-            val c = Caps(runCatching { tvos.canOpenInputs() }.getOrDefault(false), runCatching { tvos.canStartScreensaver() }.getOrDefault(false))
+            val c = if (withApps) a.Native().let { tvos ->
+                Caps(runCatching { tvos.canOpenInputs() }.getOrDefault(false), runCatching { tvos.canStartScreensaver() }.getOrDefault(false))
+            } else null
             fresh?.let { cache.put(APPS, appsJson(it)) }
             wn?.let { cache.put(WATCH_NEXT, showsJson(it)) }
-            cache.put(CAPS, capsJson(c))
+            c?.let { cache.put(CAPS, capsJson(it)) }
             main.post {
+                if (!alive()) return@post
                 if (fresh != null) apps = fresh
                 if (wn != null) shows = wn
-                caps = c
+                if (c != null) caps = c
                 bindAll(System.currentTimeMillis())
             }
         }
@@ -484,6 +516,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         private const val SHELF_BOTTOM = 14.125f
         /** cards.sync() about every 15 s while in front; the minute's work when the minute turns. */
         const val SYNC_MS = 15_000L
+        /** A return to the home reads the apps again only this long after the last read (the package receiver aside). */
+        const val APPS_STALE_MS = 10 * 60_000L
         const val APPS = "apps"
         const val WATCH_NEXT = "watchnext"
         const val CAPS = "caps"

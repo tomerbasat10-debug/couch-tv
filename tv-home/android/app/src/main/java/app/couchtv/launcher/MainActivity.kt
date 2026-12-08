@@ -88,6 +88,21 @@ class MainActivity : Activity() {
     private var webScreen: String? = null
     /** With the native home: the page is wanted only while a web screen is open. Without it: always. */
     private fun webWanted() = homeView == null || webScreens?.isOpen == true
+    /** onDestroy has begun: nothing is redrawn or told any more. */
+    private var tearingDown = false
+    /** Between onPause and onResume. */
+    private var away = false
+    /** The plain cover over everything while a web screen's page loads (WebScreens.Loader.cover). */
+    private var cover: View? = null
+
+    /**
+     * CrashGuard counts a crash of the native home's own code only while it is the active home: made and not torn
+     * down, in front, and not covered by a web screen.
+     */
+    private fun syncNativeActive() {
+        if (homeView == null) return
+        CrashGuard.nativeHome = !tearingDown && !away && webScreens?.isOpen != true
+    }
     private var fallback: View? = null
     private var pageReady = false
         set(value) {
@@ -153,8 +168,8 @@ class MainActivity : Activity() {
             finish()
             return
         }
-        CrashGuard.nativeHome = nativeHome
-        if (nativeHome) CrashGuard.nativeStarted(this) else CrashGuard.started(this)
+        CrashGuard.nativeHome = nativeHome   // from here: a crash of the native home's own code counts against it
+        CrashGuard.started(this)
         main.postDelayed({ CrashGuard.settled(this) }, CrashGuard.SETTLE_MS)
         // Lets a computer inspect the page over ADB (chrome://inspect). Only reachable with ADB access.
         // Right after power on the TV's WebView can still be getting ready: never crash over it.
@@ -279,7 +294,11 @@ class MainActivity : Activity() {
     internal fun homePressed() {
         val h = homeView ?: run { js("window.tv && tv.home()"); return }
         val ws = webScreens
-        if (ws?.isOpen == true && ws.screen == "kids") { js("window.tv && tv.home()"); return }
+        if (ws?.isOpen == true && ws.screen == WebScreens.KIDS) {
+            // kids stays: its page hears Home as the web home's did, or, while the page is not up, is asked for again
+            if (pageReady && !ws.loading) js("window.tv && tv.home()") else ws.kidsNow()
+            return
+        }
         ws?.close()
         h.home()
     }
@@ -290,6 +309,7 @@ class MainActivity : Activity() {
         val ws = webScreens ?: return
         ws.open(screen)
         if (ws.isOpen) h.webOpened()
+        syncNativeActive()
     }
 
     /**
@@ -300,6 +320,7 @@ class MainActivity : Activity() {
         override fun create(): View? = webView()
         override fun load(web: View, screen: String) {
             webScreen = screen
+            pageReady = false   // a kept WebView's last page is not this screen's
             (web as? WebView)?.let { it.onResume(); it.resumeTimers() }   // paused when it was last hidden
             main.removeCallbacks(retry)
             val saved = prefs.getString("bridge", null)
@@ -318,8 +339,11 @@ class MainActivity : Activity() {
         }
         override fun closed() {
             webScreen = null
+            if (tearingDown || isDestroyed) return
             homeView?.webClosed()
+            syncNativeActive()
         }
+        override fun cover(on: Boolean) = showCover(on)
     }
 
     override fun onResume() {
@@ -330,6 +354,8 @@ class MainActivity : Activity() {
         // the page's timers and script were paused while another app or the screensaver was in front
         // (with the native home, only a web screen that is open; a hidden one stays paused until it is destroyed)
         if (webWanted()) { web?.resumeTimers(); web?.onResume() }
+        away = false
+        syncNativeActive()
         homeView?.resume()
         restoreTimeout(resume = true)   // back in front: the normal screen timeout goes back (not for the first moments of a press, see ambientAt)
         hideSystemBars()
@@ -369,8 +395,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (CrashGuard.nativeHome && homeView != null) CrashGuard.nativeHome = false
-        webScreens?.destroyNow()
+        tearingDown = true
+        if (homeView != null) CrashGuard.nativeHome = false
+        webScreens?.destroyNow(quiet = true)   // nothing is redrawn on a home that is going
+        homeView?.release()
         if (SpotifyMediaListener.onStateChangedListener === spotifyPush) SpotifyMediaListener.onStateChangedListener = null
         spotifyPush = null
         runCatching { unregisterReceiver(packageChanged) }
@@ -392,6 +420,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
         restoreTimeout(dream = true)   // the screensaver covered the home: timeout goes back
         homeView?.pause()   // the aerial stops and frees its decoder, the minute and 15 s ticks stop
+        away = true
+        syncNativeActive()
         js("window.tv && tv.pause && tv.pause()")   // the video background stops while an app is in front
         // Nothing of the home can be seen now: stop the page's timers (its clock, its polls of the
         // bridge, scene changes) and its script until onResume. On a Fire TV Cube (2 GB) the page
@@ -491,8 +521,9 @@ class MainActivity : Activity() {
         homeView?.let { h ->
             val ws = webScreens
             if (ws?.isOpen == true) {
-                if (event.keyCode == KeyEvent.KEYCODE_BACK && !pageReady) {
-                    if (event.action == KeyEvent.ACTION_UP) ws.close()
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && (ws.loading || !pageReady)) {
+                    // the kids screen never falls back to the full home: Back waits for its page
+                    if (event.action == KeyEvent.ACTION_UP && ws.screen != WebScreens.KIDS) ws.close()
                     return true
                 }
             } else {
@@ -515,6 +546,34 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** The loading cover: the home's ground colour, a spinner and one word, over everything; it takes every key. */
+    private fun showCover(on: Boolean) {
+        if (!on) {
+            cover?.let { root.removeView(it) }
+            cover = null
+            return
+        }
+        if (tearingDown || isDestroyed) return
+        val v = cover ?: object : FrameLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean = true
+        }.apply {
+            setBackgroundColor(GROUND)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            val dp = resources.displayMetrics.density
+            addView(android.widget.ProgressBar(this@MainActivity).apply { isIndeterminate = true },
+                FrameLayout.LayoutParams((48 * dp).toInt(), (48 * dp).toInt(), Gravity.CENTER))
+            addView(TextView(this@MainActivity).apply {
+                setText(R.string.web_loading)
+                setTextColor(CREAM_2)
+                textSize = 18f
+                gravity = Gravity.CENTER_HORIZONTAL
+            }, FrameLayout.LayoutParams(MATCH_W, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = (64 * dp).toInt() })
+        }.also { cover = it }
+        if (v.parent == null) root.addView(v, MATCH) else v.bringToFront()
+        v.requestFocus()
     }
 
     // ---- settings and the account link from outside (FromComputer.kt says who may send them) ----
@@ -733,7 +792,7 @@ class MainActivity : Activity() {
     } catch (e: Throwable) {
         android.util.Log.w("couchtv", "WebView not ready, showing the app grid: ${e.message}")
         showFallback()
-        later(RETRY_MS)
+        if (homeView == null) later(RETRY_MS)   // the native home: WebScreens asks again (kids) or gives the home back
         null
     }
 
@@ -780,6 +839,7 @@ class MainActivity : Activity() {
                 if (!loadFailed && url.startsWith("http")) {
                     pageReady = true
                     removeFallback()
+                    webScreens?.shown(view)   // the native home's web screen: its cover goes, the page is seen
                     if (webWanted()) {   // a web screen closed while it loaded stays hidden
                         view.visibility = View.VISIBLE
                         view.requestFocus()

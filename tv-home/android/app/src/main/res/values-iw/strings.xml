@@ -21,4 +21,5 @@
     <string name="np_paused">מושהה</string>
     <string name="sleep_off">כבוי</string>
     <string name="sleep_minutes">%1$d דקות</string>
+    <string name="web_loading">טוען</string>
 </resources>

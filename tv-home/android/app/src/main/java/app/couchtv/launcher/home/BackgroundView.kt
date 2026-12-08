@@ -55,6 +55,17 @@ class BackgroundView(c: Context) : FrameLayout(c) {
 
     private val silk: Boolean get() = settings?.background == Background.SILK
 
+    /**
+     * The first frame of a cold start: the settings and the still only (one decode: the saved last frame, else a silk
+     * scene), paused, so nothing streams until [resume]. Use instead of [pause] + [show], which decode it twice.
+     */
+    fun showStill(s: HomeSettings) {
+        settings = s
+        paused = true
+        surface.visibility = if (silk) View.GONE else View.VISIBLE
+        drawStill()
+    }
+
     /** Applies the settings: silk shows a silk still and never streams; aerials draw the still, then play. */
     fun show(s: HomeSettings) {
         val changed = settings?.background != s.background

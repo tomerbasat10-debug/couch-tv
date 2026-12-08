@@ -25,4 +25,5 @@
     <string name="np_paused">Paused</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_minutes">%1$d minutes</string>
+    <string name="web_loading">Loading</string>
 </resources>

@@ -20,10 +20,13 @@ import android.util.Log
  * The TV's own home stays installed and switched on (apply.sh never switches it off), so there is
  * always one to stand aside to.
  *
- * The native home (MainActivity with HomeView) keeps its own count: a crash or an unsettled start while it is the
- * home is written under "native_crashes" / "native_starts" instead. Two of either within WINDOW_MS and the native
- * home is off for this version of the app ([nativeFailed]): the next start loads the old web home instead, and
- * the general count is cleared so that start is not stood aside. A new version or apply.sh's settings try it again.
+ * The native home (MainActivity with HomeView) keeps a count of its own, beside the one above: an uncaught exception
+ * thrown by the native home's own code while it is the active home ([nativeHome], and a frame of HomeView's package or
+ * MainActivity in the stack) is also written under "native_crashes". Unsettled starts are not (on a 2 GB TV the
+ * memory killer ends the home behind an app all the time), nor is a crash of FireWatch, Doorbell or a server thread.
+ * Two within WINDOW_MS and the native home steps back ([nativeFailed]): the next starts load the old web home, and
+ * the general count is cleared so that start is not stood aside. The step back ends after NATIVE_OFF_MS or at the
+ * next boot, whichever comes first, and apply.sh's settings ([reset]) end it at once.
  */
 object CrashGuard {
     private const val PREFS = "crash_guard"
@@ -31,16 +34,24 @@ object CrashGuard {
     private const val ASIDE_MS = 5 * 60_000L       // ... and couch-tv stands aside this long after the last
     const val SETTLE_MS = 20_000L                  // a start that runs this long counts as healthy
     private const val LIMIT = 2
+    /** How long the web home stands in after the native home crashed twice (or until the next boot). */
+    const val NATIVE_OFF_MS = 6 * 60 * 60_000L
+    private const val HOME_PKG = "app.couchtv.launcher.home."
+    private const val MAIN = "app.couchtv.launcher.MainActivity"
 
     @Volatile private var recorded = false   // one crash is one record, however many recorders are in the chain
-    /** True while the native home is the screen (MainActivity sets it): a crash then counts against the native home. */
+    /** True while the native home is the active home (MainActivity sets it): its own crashes then count against it. */
     @Volatile var nativeHome = false
+    /** The time since boot and this boot's id (tests swap them). */
+    internal var elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    internal var bootId: (Context) -> String = { c -> realBootId(c) }
 
     private class Recorder(val app: Context, val before: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(t: Thread, e: Throwable) {
             if (!recorded) {
                 recorded = true
-                runCatching { add(app, if (nativeHome) "native_crashes" else "crashes") }
+                runCatching { add(app, "crashes") }
+                runCatching { nativeCrash(app, e) }
             }
             before?.uncaughtException(t, e)
         }
@@ -58,7 +69,7 @@ object CrashGuard {
 
     /** A fresh try: apply.sh sent new settings, or a new version of the app was installed. */
     fun reset(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_starts").remove("native_crashes").remove("native_failed").commit() }
+        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_crashes").remove("native_off_at").remove("native_off_boot").commit() }
     }
 
     /** The home is starting fresh: written down until settled() says it lived. */
@@ -66,32 +77,63 @@ object CrashGuard {
 
     /** The home has run SETTLE_MS without dying: its start was a good one. */
     fun settled(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").remove("native_starts").apply() }
+        runCatching { prefs(c).edit().remove("starts").apply() }
     }
 
-    /** The native home is starting: written down until settled() says it lived. */
-    fun nativeStarted(c: Context) { runCatching { add(c, "native_starts") } }
+    /**
+     * Written down when [e] was thrown by the native home's own code while it is the active home: a frame of the
+     * home package (HomeView and its parts) or MainActivity, anywhere in the stack or its causes.
+     */
+    internal fun nativeCrash(c: Context, e: Throwable) {
+        if (!nativeHome || !fromNativeHome(e)) return
+        add(c, "native_crashes")
+    }
+
+    internal fun fromNativeHome(e: Throwable): Boolean {
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth++ < 8) {
+            // MainActivity's own code, but not its Native bridge, which a web screen's page calls
+            if (t.stackTrace.any { f -> f.className.startsWith(HOME_PKG) || f.className == MAIN ||
+                    (f.className.startsWith(MAIN + "\u0024") && !f.className.startsWith(MAIN + "\u0024Native")) }) return true
+            t = t.cause
+        }
+        return false
+    }
 
     /**
-     * True when the native home crashed (or failed to settle) twice within WINDOW_MS on this version of the app:
-     * MainActivity then loads the old web home. The first time it is found, the general count is cleared, so the
-     * web home opens instead of the TV's own home standing in.
+     * True while the native home steps back for the web home: it crashed twice within WINDOW_MS, less than
+     * NATIVE_OFF_MS ago, on this boot. The first time it is found, the general count is cleared, so the web home opens
+     * instead of the TV's own home standing in.
      */
     fun nativeFailed(c: Context): Boolean = runCatching {
         val p = prefs(c)
-        if (p.getLong("native_failed", -1L) == BuildConfig.VERSION_CODE.toLong()) return@runCatching true
-        val now = System.currentTimeMillis()
-        val failed = listOf("native_crashes", "native_starts").any { key ->
-            val recent = times(p.getString(key, "")).filter { it <= now && now - it < WINDOW_MS }
-            recent.size >= LIMIT
+        val boot = bootId(c)
+        val nowUp = elapsed()
+        val offAt = p.getLong("native_off_at", -1L)
+        if (offAt >= 0) {
+            if (p.getString("native_off_boot", null) == boot && nowUp - offAt in 0 until NATIVE_OFF_MS) return@runCatching true
+            p.edit().remove("native_off_at").remove("native_off_boot").commit()   // six hours on, or a new boot: the native home again
         }
+        val now = System.currentTimeMillis()
+        val recent = times(p.getString("native_crashes", "")).filter { it <= now && now - it < WINDOW_MS }
+        val failed = recent.size >= LIMIT
         if (failed) {
-            Log.w("couchtv.guard", "the native home crashed twice lately: the web home is the home on this version")
-            p.edit().putLong("native_failed", BuildConfig.VERSION_CODE.toLong())
-                .remove("native_crashes").remove("native_starts").remove("starts").remove("crashes").commit()
+            Log.w("couchtv.guard", "the native home crashed twice lately: the web home stands in for a few hours")
+            p.edit().putLong("native_off_at", nowUp).putString("native_off_boot", boot)
+                .remove("native_crashes").remove("starts").remove("crashes").commit()
         }
         failed
     }.getOrDefault(false)
+
+    /** Android's boot count (API 24+), else when this boot began, to the minute. */
+    private fun realBootId(c: Context): String {
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            val n = runCatching { android.provider.Settings.Global.getInt(c.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
+            if (n >= 0) return "count:" + n
+        }
+        return "up:" + (System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()) / 60_000L
+    }
 
     /** True while couch-tv has crashed too often lately, so the TV's own home should be on screen. */
     fun standingAside(c: Context): Boolean = runCatching {
