@@ -70,23 +70,39 @@ object HomeData {
         return if (j >= 0) 2000 + j else 1000
     }
 
+    // app.js TUCKED / TUCKED_NAMES: tool apps kept behind More apps on every TV unless the person moved one to the Dock.
+    private val TUCKED = setOf("com.mediatek.wwtv.tvcenter", "com.google.android.youtube.tvmusic", "com.spotify.tv.android", "com.android.vending", "com.amazon.venezia")
+    private val TUCKED_NAMES = Regex("^(screen ?shar|live ?tv|usb|media ?cent|browser|device assistant)", RegexOption.IGNORE_CASE)
+    fun isTucked(a: AppEntry): Boolean = a.pkg in TUCKED || TUCKED_NAMES.containsMatchIn(a.label)
+
+    /** The whole arrangement (Dock first, then More apps) and how many of its first entries are the Dock. */
+    data class Arranged(val items: List<AppEntry>, val line: Int)
+
     /**
-     * The Dock's apps: packages in [order] first (the web's tvhome.order.tv), then the other installed apps in the
-     * web's default order (app.js sortApps: YouTube, Netflix... then by name, the TV's own tools last). [hidden],
-     * the web's always-hidden clutter and uninstalled packages are skipped. At most [max].
+     * app.js arrangeItems: the saved [order] first (tvhome.order.tv's packages), then the other installed apps in
+     * the web's default order (sortApps), the tucked tool apps last. [line] is the saved order's own line (how many of
+     * its entries are the Dock); without it the Dock is the saved apps plus the untucked rest. [hidden], the web's
+     * always-hidden clutter and uninstalled packages are skipped. The Dock is at most [max].
      */
-    fun dock(apps: List<AppEntry>, order: List<String>, hidden: Set<String>, max: Int = 10): List<AppEntry> {
+    fun arrange(apps: List<AppEntry>, order: List<String>, hidden: Set<String>, line: Int? = null, max: Int = 10): Arranged {
         val byPkg = apps.associateBy { it.pkg }
-        val out = LinkedHashMap<String, AppEntry>()
+        val ordered = LinkedHashMap<String, AppEntry>()
         for (p in order) {
             if (p in hidden || p in ALWAYS_HIDDEN) continue
-            byPkg[p]?.let { out.putIfAbsent(p, it) }
+            byPkg[p]?.let { ordered.putIfAbsent(p, it) }
         }
-        apps.filter { it.pkg !in out && it.pkg !in hidden && it.pkg !in ALWAYS_HIDDEN }
+        val rest = apps.filter { it.pkg !in ordered && it.pkg !in hidden && it.pkg !in ALWAYS_HIDDEN }
             .sortedWith(compareBy<AppEntry> { rank(it.pkg) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.label })
-            .forEach { out[it.pkg] = it }
-        return out.values.take(max)
+        val (tucked, plain) = rest.partition(::isTucked)
+        val items = ordered.values.toList() + plain + tucked
+        val n = if (line != null && order.isNotEmpty()) order.take(maxOf(0, line)).filter { it in ordered }.distinct().size
+        else ordered.size + plain.size
+        return Arranged(items, n.coerceIn(0, minOf(max, items.size)))
     }
+
+    /** The Dock's apps (see [arrange]). */
+    fun dock(apps: List<AppEntry>, order: List<String>, hidden: Set<String>, max: Int = 10, line: Int? = null): List<AppEntry> =
+        arrange(apps, order, hidden, line, max).let { it.items.take(it.line) }
 
     /** The most recently watched card of [pkg], or null. */
     fun topShelf(shows: List<ShowEntry>, pkg: String): ShowEntry? = shows.filter { it.pkg == pkg }.maxByOrNull { it.lastWatched }

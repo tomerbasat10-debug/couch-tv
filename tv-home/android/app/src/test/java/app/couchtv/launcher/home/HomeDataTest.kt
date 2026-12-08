@@ -11,8 +11,8 @@ class HomeDataTest {
         val apps = listOf(app("z.app", "Zed"), app("com.netflix.ninja", "Netflix"), app("com.google.android.youtube.tv", "YouTube"),
             app("a.app", "Alpha"), app("com.android.vending", "Store"))
         val d = HomeData.dock(apps, listOf("z.app", "a.app"), emptySet()).map { it.pkg }
-        // ordered first, then the web default: YouTube, Netflix, other by name, tools last
-        assertEquals(listOf("z.app", "a.app", "com.google.android.youtube.tv", "com.netflix.ninja", "com.android.vending"), d)
+        // ordered first, then the web default: YouTube, Netflix; the Store is TUCKED (More apps only), as in the web
+        assertEquals(listOf("z.app", "a.app", "com.google.android.youtube.tv", "com.netflix.ninja"), d)
     }
 
     @Test fun dockSkipsUninstalledAndHidden() {
@@ -29,5 +29,17 @@ class HomeDataTest {
             ShowEntry("3", "a", "New", "u", 0.5f, 50))
         assertEquals("3", HomeData.topShelf(s, "a")?.id)
         assertNull(HomeData.topShelf(s, "c"))
+    }
+
+    @Test fun tuckedAppsStayOutOfTheDockUnlessMovedThere() {
+        val apps = listOf(app("a.app", "Alpha"), app("com.spotify.tv.android", "Spotify"), app("x.live", "Live TV"), app("z.app", "Zed"))
+        assertEquals(listOf("a.app", "z.app"), HomeData.dock(apps, emptyList(), emptySet()).map { it.pkg })
+        val all = HomeData.arrange(apps, emptyList(), emptySet())
+        assertEquals(2, all.line)
+        assertEquals(listOf("a.app", "z.app"), all.items.take(2).map { it.pkg })   // tucked ones follow, behind More apps
+        // the person moved Spotify into the Dock: the saved line keeps it there
+        val moved = HomeData.arrange(apps, listOf("com.spotify.tv.android", "a.app", "z.app"), emptySet(), line = 2)
+        assertEquals(listOf("com.spotify.tv.android", "a.app"), moved.items.take(moved.line).map { it.pkg })
+        assertEquals(true, moved.items.drop(moved.line).any { it.pkg == "z.app" })
     }
 }

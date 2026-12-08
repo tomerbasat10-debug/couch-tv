@@ -52,5 +52,7 @@ class HomeCache(private val dir: File) {
         }
     }
 
-    companion object { const val ICON_PX = 128 }
+    companion object { /** Night Dock tile 7rem = 112 px at 1080p, shown up to 1.16x on focus = 130 px: the next multiple of 4. */
+        const val ICON_PX = 132
+    }
 }

@@ -1015,21 +1015,7 @@ class MainActivity : Activity() {
          *  startActivity runs here with its own try/catch (start() posts async and can't report a
          *  miss), so a missing remove dialog falls back cleanly instead of throwing on the main thread. */
         @JavascriptInterface
-        fun uninstall(pkg: String): Boolean {
-            if (pkg.isBlank() || pkg == packageName) return false
-            main.post {
-                val del = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    startActivity(del)
-                } catch (e: Exception) {
-                    try {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e2: Exception) {}
-                }
-            }
-            return true
-        }
+        fun uninstall(pkg: String): Boolean = uninstallApp(pkg)
 
         /** The navigation "tick": Android's own system sound effect, the same call other TV
          *  launchers make (AudioManager.playSoundEffect, Effect_Tick.ogg on most TVs).
@@ -1051,10 +1037,7 @@ class MainActivity : Activity() {
 
         /** Holding OK on an app, "App info": Android's app details screen for that package. */
         @JavascriptInterface
-        fun appInfo(pkg: String): Boolean {
-            if (pkg.isBlank()) return false
-            return start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-        }
+        fun appInfo(pkg: String): Boolean = showAppInfo(pkg)
 
         @JavascriptInterface
         fun version(): String = BuildConfig.VERSION_NAME
@@ -1917,6 +1900,29 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** Hold OK on an app, "Uninstall" (the web's Native.uninstall and the native home's menu): Android's own remove dialog, never ourselves. */
+    internal fun uninstallApp(pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == packageName) return false
+        main.post {
+            val del = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(del)
+            } catch (e: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e2: Exception) {}
+            }
+        }
+        return true
+    }
+
+    /** Hold OK on an app, "App info": Android's app details screen for that package. */
+    internal fun showAppInfo(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
     }
 
     internal fun launchPackage(pkg: String): Boolean {
