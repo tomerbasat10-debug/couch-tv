@@ -57,14 +57,27 @@ class WebScreens(private val loader: Loader, private val handler: Handler = Hand
     internal var kidsTries = 0
         private set
 
+    /** The activity is in front (MainActivity's onResume / onPause): kids is tried again only then. */
+    var active = true
+        private set
+    /** A kids retry is waiting: posted, or held until [resumed]. */
+    var kidsPending = false
+        private set
+
     private val destroyLater = Runnable { destroyNow() }
-    private val kidsAgain = Runnable { if (isOpen && screen == KIDS) open(KIDS) }
+    private val kidsAgain = Runnable {
+        kidsPending = false
+        if (!isOpen || screen != KIDS) return@Runnable
+        if (!active) { kidsPending = true; return@Runnable }   // never a new renderer behind the app in front
+        open(KIDS)
+    }
 
     /** Shows [screen] ("settings", "studio", "ask", "kids", "reminders"); any other name is ignored. */
     fun open(screen: String) {
         if (screen !in SCREENS) return
         handler.removeCallbacks(destroyLater)
         handler.removeCallbacks(kidsAgain)
+        kidsPending = false
         isOpen = true
         this.screen = screen
         loading = true
@@ -92,11 +105,38 @@ class WebScreens(private val loader: Loader, private val handler: Handler = Hand
         cover(false)
     }
 
-    /** The kids screen, asked for again now (Home while its page is not up). */
+    /**
+     * Home while the kids page is not up: asked for again now, but only when there is no page to wait for (it was lost
+     * or could not start, a retry is pending). A page that is loading is left to load.
+     */
     fun kidsNow() {
         if (!isOpen || screen != KIDS) return
+        if (web != null && !kidsPending) return
         handler.removeCallbacks(kidsAgain)
         open(KIDS)
+    }
+
+    /** MainActivity's pageFailed: the page is hidden while it is loaded again, so the cover is back over everything. */
+    fun pageFailed() {
+        if (!isOpen) return
+        loading = true
+        cover(true)
+    }
+
+    /** MainActivity.onPause: kids retries wait until the home is in front again. */
+    fun paused() {
+        active = false
+        if (kidsPending) handler.removeCallbacks(kidsAgain)
+    }
+
+    /** MainActivity.onResume: a kids retry that waited runs now. */
+    fun resumed() {
+        active = true
+        if (kidsPending && isOpen && screen == KIDS) {
+            handler.removeCallbacks(kidsAgain)
+            kidsPending = false
+            open(KIDS)
+        }
     }
 
     /** Hides the web screen at once and destroys it [GRACE_MS] later, unless [open] comes first. */
@@ -106,6 +146,7 @@ class WebScreens(private val loader: Loader, private val handler: Handler = Hand
         screen = null
         loading = false
         handler.removeCallbacks(kidsAgain)
+        kidsPending = false
         web?.let { w ->
             w.visibility = View.GONE
             runCatching { loader.hidden(w) }
@@ -120,6 +161,7 @@ class WebScreens(private val loader: Loader, private val handler: Handler = Hand
     fun destroyNow(quiet: Boolean = false) {
         handler.removeCallbacks(destroyLater)
         handler.removeCallbacks(kidsAgain)
+        kidsPending = false
         val w = web
         web = null
         if (isOpen || loading) {
@@ -149,7 +191,8 @@ class WebScreens(private val loader: Loader, private val handler: Handler = Hand
         val wait = minOf(KIDS_FIRST_MS shl minOf(kidsTries, 5), KIDS_MAX_MS)
         kidsTries++
         handler.removeCallbacks(kidsAgain)
-        handler.postDelayed(kidsAgain, wait)
+        kidsPending = true
+        if (active) handler.postDelayed(kidsAgain, wait)   // in the background: held until resumed()
     }
 
     private fun cover(on: Boolean) = runCatching { loader.cover(on) }

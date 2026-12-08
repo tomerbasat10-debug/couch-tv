@@ -432,4 +432,133 @@ class WebScreensTest {
         assertEquals("nothing redrawn on the way out", before, home.refreshes)
         assertFalse(a.webScreens!!.isOpen)
     }
+
+    // ---------------- fix round 2 ----------------
+
+    @Test fun kidsRetryWaitsWhileAway() {
+        val f = FakeLoader(ctx)
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("kids")
+        ws.shown(ws.web!!)
+        ws.paused()   // Netflix in front
+        ws.lost(ws.web!!)   // the memory killer took the paused kids renderer
+        main.idleFor(Duration.ofMinutes(5))
+        assertEquals("no new renderer behind the app in front", 1, f.created)
+        assertTrue(ws.kidsPending)
+        assertTrue("kids stays", ws.isOpen)
+        ws.resumed()   // back home: at once
+        assertEquals(2, f.created)
+        assertEquals(listOf("kids", "kids"), f.loads)
+        assertFalse(ws.kidsPending)
+        // a retry already posted when the home goes away waits too
+        ws.lost(ws.web!!)
+        ws.paused()
+        main.idleFor(Duration.ofMinutes(5))
+        assertEquals(2, f.created)
+        ws.resumed()
+        assertEquals(3, f.created)
+    }
+
+    @Test fun homeWhileKidsLoadsDoesNotRestartIt() {
+        val f = FakeLoader(ctx)
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("kids")
+        assertTrue(ws.loading)
+        ws.kidsNow(); ws.kidsNow()   // Home, Home (FireWatch's backToFirstTile too)
+        assertEquals("the page that is loading is left to load", listOf("kids"), f.loads)
+        // lost: Home asks for it again at once instead of waiting for the backoff
+        ws.lost(ws.web!!)
+        ws.kidsNow()
+        assertEquals(2, f.created)
+        assertEquals(listOf("kids", "kids"), f.loads)
+        assertFalse(ws.kidsPending)
+    }
+
+    @Test fun kidsPageFailureShowsTheCover() {
+        val f = FakeLoader(ctx)
+        val ws = WebScreens(f, Handler(Looper.getMainLooper()))
+        ws.open("kids")
+        ws.shown(ws.web!!)
+        assertFalse(f.coverOn)
+        ws.pageFailed()   // MainActivity.pageFailed hides the WebView while it loads again
+        assertTrue(f.coverOn)
+        assertTrue(ws.loading)
+        assertTrue(ws.isOpen)
+        ws.shown(ws.web!!)
+        assertFalse(f.coverOn)
+    }
+
+    @Test fun kidsPageFailureInActivityKeepsTheDockAway() {
+        val c = start()
+        val a = c.get()
+        a.openWebScreen("kids")
+        main.idle()
+        val ws = a.webScreens!!
+        val web = findWeb(a.window.decorView)!!
+        ws.shown(web)
+        assertFalse(ws.loading)
+        // a main-frame error after the page was up
+        val pf = MainActivity::class.java.getDeclaredMethod("pageFailed").apply { isAccessible = true }
+        pf.invoke(a)
+        assertTrue(ws.loading)
+        assertFalse("the Dock does not get the keys", a.homeView!!.hasFocus())
+        c.pause().stop().destroy()
+    }
+
+    @Test fun restartKeepsKids() {
+        val c = start()
+        val a = c.get()
+        a.openWebScreen("kids")
+        main.idle()
+        c.newIntent(Intent(Intent.ACTION_MAIN).putExtra("restart", true))
+        main.idle()
+        val ws = a.webScreens!!
+        assertTrue("kids stays open after Restart home", ws.isOpen)
+        assertEquals(WebScreens.KIDS, ws.screen)
+        assertFalse(a.homeView!!.hasFocus())
+        // any other screen is closed by a restart, as before
+        ws.close()
+        a.openWebScreen("settings")
+        main.idle()
+        c.newIntent(Intent(Intent.ACTION_MAIN).putExtra("restart", true))
+        main.idle()
+        assertFalse(ws.isOpen)
+        c.pause().stop().destroy()
+    }
+
+    @Test fun homeFrameBelowLibraryFramesCounts() {
+        // an explicit stack: the home's own frame under library frames, nothing from this test class
+        CrashGuard.nativeHome = true
+        repeat(2) {
+            val e = IllegalStateException("bind").apply { stackTrace = arrayOf(
+                StackTraceElement("android.widget.TextView", "setText", "TextView.java", 1),
+                StackTraceElement("org.json.JSONObject", "getString", "JSONObject.java", 2),
+                StackTraceElement("app.couchtv.launcher.home.HomeView", "bindTop", "HomeView.kt", 3),
+                StackTraceElement("android.os.Handler", "dispatchMessage", "Handler.java", 4),
+                StackTraceElement("android.os.Looper", "loop", "Looper.java", 5)) }
+            assertTrue(CrashGuard.fromNativeHome(e))
+            CrashGuard.nativeCrash(ctx, e)
+        }
+        CrashGuard.nativeHome = false
+        assertFalse(HomeMode.useNative(ctx))
+    }
+
+    @Test fun homeFrameInACauseCounts() {
+        CrashGuard.nativeHome = true
+        val lib = arrayOf(StackTraceElement("java.util.concurrent.FutureTask", "run", "FutureTask.java", 1),
+            StackTraceElement("android.os.Looper", "loop", "Looper.java", 2))
+        repeat(2) {
+            val cause = NullPointerException("weather").apply { stackTrace = arrayOf(
+                StackTraceElement("org.json.JSONObject", "getDouble", "JSONObject.java", 1),
+                StackTraceElement("app.couchtv.launcher.home.HomeView\u0024loadRemote\u00241", "invoke", "HomeView.kt", 2)) }
+            val outer = RuntimeException("wrapped", cause).apply { stackTrace = lib }
+            assertTrue(CrashGuard.fromNativeHome(outer))
+            CrashGuard.nativeCrash(ctx, outer)
+        }
+        // library frames only, cause included: never
+        val none = RuntimeException("lib", RuntimeException("x").apply { stackTrace = lib }).apply { stackTrace = lib }
+        assertFalse(CrashGuard.fromNativeHome(none))
+        CrashGuard.nativeHome = false
+        assertFalse(HomeMode.useNative(ctx))
+    }
 }

@@ -321,7 +321,8 @@ class MainActivity : Activity() {
         override fun load(web: View, screen: String) {
             webScreen = screen
             pageReady = false   // a kept WebView's last page is not this screen's
-            (web as? WebView)?.let { it.onResume(); it.resumeTimers() }   // paused when it was last hidden
+            // paused when it was last hidden; never woken while the home itself is behind an app
+            if (!away) (web as? WebView)?.let { it.onResume(); it.resumeTimers() }
             main.removeCallbacks(retry)
             val saved = prefs.getString("bridge", null)
             if (alone()) showOffline() else if (saved != null) showWeb(saved) else connect()
@@ -340,8 +341,8 @@ class MainActivity : Activity() {
         override fun closed() {
             webScreen = null
             if (tearingDown || isDestroyed) return
+            syncNativeActive()   // first: a crash in the refresh below counts against the native home
             homeView?.webClosed()
-            syncNativeActive()
         }
         override fun cover(on: Boolean) = showCover(on)
     }
@@ -356,6 +357,7 @@ class MainActivity : Activity() {
         if (webWanted()) { web?.resumeTimers(); web?.onResume() }
         away = false
         syncNativeActive()
+        webScreens?.resumed()   // a kids retry that waited for the home to be in front
         homeView?.resume()
         restoreTimeout(resume = true)   // back in front: the normal screen timeout goes back (not for the first moments of a press, see ambientAt)
         hideSystemBars()
@@ -422,6 +424,7 @@ class MainActivity : Activity() {
         homeView?.pause()   // the aerial stops and frees its decoder, the minute and 15 s ticks stop
         away = true
         syncNativeActive()
+        webScreens?.paused()
         js("window.tv && tv.pause && tv.pause()")   // the video background stops while an app is in front
         // Nothing of the home can be seen now: stop the page's timers (its clock, its polls of the
         // bridge, scene changes) and its script until onResume. On a Fire TV Cube (2 GB) the page
@@ -931,6 +934,7 @@ class MainActivity : Activity() {
         pageReady = false
         web?.visibility = View.INVISIBLE
         web?.stopLoading()
+        webScreens?.pageFailed()   // the native home's web screen: the cover, never the Dock, while it loads again
         if (!offline && hasOffline()) main.post { showOffline() } else showFallback()
         later(3000)
     }
@@ -941,8 +945,11 @@ class MainActivity : Activity() {
      */
     private fun restartPage() {
         homeView?.let { h ->   // the native home: no web home to restart; the web screen goes and the home reads everything again
-            webScreens?.destroyNow()
+            val ws = webScreens
+            val kids = ws?.isOpen == true && ws.screen == WebScreens.KIDS
+            ws?.destroyNow(quiet = kids)
             h.refresh()
+            if (kids) openWebScreen(WebScreens.KIDS)   // kids mode stays: its page starts afresh, never the full home
             return
         }
         main.removeCallbacks(retry)
