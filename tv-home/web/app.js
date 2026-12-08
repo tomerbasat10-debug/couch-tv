@@ -36,6 +36,8 @@
   else { try { KEY = localStorage.getItem("couchtv.key") || ""; } catch (e) {} }
   // which TV this page is on (the launcher adds ?tv=<id> on any TV that is not the default); none = living room
   var TV_ID = (Q.match(/[?&]tv=([a-z0-9-]+)/) || [])[1] || "";
+  // the native home's one web screen (?screen=, screenOpen below); empty for the page's own home
+  var SCREEN = screenParam(Q), SCREEN_DONE = false;
   // The launcher's saved copy of this page, opened when the computer is off (or when there is no
   // computer at all): scenes, clock, weather straight from Open-Meteo and the apps in the saved
   // order; nothing that needs the bridge.
@@ -4612,7 +4614,7 @@
           ["grid", "shelf", "quick", "people"].indexOf(zone) >= 0;
       },
       takeKeys: function () { remPrev = zone; zone = "remind"; clearFocus(); },
-      done: function () { zone = ["grid", "shelf", "quick", "people"].indexOf(remPrev) >= 0 ? remPrev : "grid"; paintFocus(); }
+      done: function () { zone = ["grid", "shelf", "quick", "people"].indexOf(remPrev) >= 0 ? remPrev : "grid"; paintFocus(); screenCheck(); }
     });
   }
   // Headphones: the TV's own Bluetooth screen. The launcher opens it itself, the on-TV app through
@@ -4800,6 +4802,7 @@
     renderShelf();
     startFocus();
     paintFocus();
+    screenCheck();
   }
   function kidsInit() {
     if (!window.KidsMode) return;
@@ -4822,6 +4825,59 @@
       unlocked: kidsUnlocked
     });
   }
+  // ---------------- the native home's web screens (MainActivity on the native-home branch) ----------------
+  // The launcher draws the everyday home itself (HomeView.kt) and opens this page only for one screen, named in
+  // the address: ?screen=settings|studio|ask|kids|reminders. start() opens it; once it is closed, TVOS.closeWeb()
+  // hands back to the native home (WebScreens.kt) instead of this page's own home showing.
+  function screenParam(q) {
+    var m = /[?&]screen=(settings|studio|ask|kids|reminders)(?=&|$)/.exec(q || "");
+    return m ? m[1] : "";
+  }
+  function screenOpen() {
+    if (!SCREEN) return;
+    if (SCREEN === "settings" || SCREEN === "studio") {
+      openSettings();
+      // Couch TV Studio: Home settings on its Designs section
+      if (SCREEN === "studio") {
+        var ids = secsNow().map(function (x) { return x[0]; }), si = ids.indexOf("designer");
+        if (si >= 0) { SET.sec = si; renderSettings(); }
+      }
+    } else if (SCREEN === "ask") {
+      if (!(window.CouchAsk && window.CouchAsk.open && window.CouchAsk.open())) { screenDone(); return; }
+    } else if (SCREEN === "reminders") {
+      if (window.Reminders) openReminders();
+    } else if (SCREEN === "kids") {
+      // the person the native home chose: a plain name in the launcher's store (HomeSettings.setWho)
+      var name = null;
+      try { name = TV && TV.kept ? TV.kept("tvhome.who") : null; } catch (e) {}
+      var kp = PEOPLE.filter(function (x) { return x && (x.id === name || x.name === name); })[0];
+      if (kp && kp.id !== who) pickWho(kp.id); else kidSync();
+    }
+    screenCheck();
+  }
+  // whether the screen the native home asked for is still up
+  function screenShown() {
+    if (SCREEN === "settings" || SCREEN === "studio") return zone === "settings";
+    if (SCREEN === "reminders") return zone === "remind";
+    if (SCREEN === "ask") return !!(window.CouchAsk && window.CouchAsk.isOpen && window.CouchAsk.isOpen());
+    if (SCREEN === "kids") return kidsOn();
+    return false;
+  }
+  // after anything that may have closed it (Back, closing Home settings or the reminders, the kids PIN)
+  function screenCheck() {
+    if (SCREEN && !SCREEN_DONE && !screenShown()) screenDone();
+  }
+  function screenDone() {
+    if (!SCREEN || SCREEN_DONE) return;
+    SCREEN_DONE = true;
+    // kids mode ended with the parent PIN: the native home shows whoever is watching now
+    if (SCREEN === "kids") {
+      var p = PEOPLE.filter(function (x) { return x && x.id === who; })[0];
+      try { if (p && TV && TV.keep) TV.keep("tvhome.who", p.name); } catch (e) {}
+    }
+    try { if (TV && TV.closeWeb) TV.closeWeb(); } catch (e) {}
+  }
+
   // The order of the names: kept by the bridge (the phone's People sheet uses the same list), or on
   // this TV when there is no bridge. "pending" means the bridge has not heard about it yet.
   function savePeopleOrder() {
@@ -6825,6 +6881,8 @@
     document.documentElement.classList.remove("setting");
     clearTimeout(PHONE_QR.timer);
     zone = "grid";
+    // the native home's Home settings: back to it (it reads the settings again), never a restart of this page
+    if (SCREEN === "settings" || SCREEN === "studio") { SET.dirty = false; screenDone(); return; }
     if (window.AmbientWeather) window.AmbientWeather.resume();
     if (SET.dirty) { SET.dirty = false; restart(); return; }
     paintFocus();
@@ -10764,7 +10822,7 @@
   }
   // the native side calls these
   // Home on the remote also re-reads the lists, so an order arranged on the phone shows straight away
-  window.tv = { back: function () { if (window.CouchAsk && window.CouchAsk.back && window.CouchAsk.back()) return; if (typeof CouchShare !== "undefined" && CouchShare.close()) return; if (typeof CouchDesign !== "undefined" && CouchDesign.back && CouchDesign.back()) return; if (idleAmbientActive) { setIdleAmbient(false); resetSmartIdle(); return; } if (idlePhotoInput(null)) return; goHome(); resetIdlePhoto(); resetSmartIdle(); },
+  window.tv = { back: function () { (function () { if (window.CouchAsk && window.CouchAsk.back && window.CouchAsk.back()) return; if (typeof CouchShare !== "undefined" && CouchShare.close()) return; if (typeof CouchDesign !== "undefined" && CouchDesign.back && CouchDesign.back()) return; if (idleAmbientActive) { setIdleAmbient(false); resetSmartIdle(); return; } if (idlePhotoInput(null)) return; goHome(); resetIdlePhoto(); resetSmartIdle(); })(); screenCheck(); },
     home: function () { forgetFocus(); updFront(); if (zone === "welcome") return;   // the first-run welcome stays until it is answered
       if (zone === "makeit") { makeitClose(); return; }
       clipWake(); if (idleAmbientActive) { setIdleAmbient(false); resetSmartIdle(); return; } if (idlePhotoInput(null)) return; if (zone === "settings") closeSettings(); else goHome(); refresh(); resetIdlePhoto(); resetSmartIdle(); },
@@ -11886,6 +11944,8 @@
     }).catch(function () {});
     hello.then(refresh).then(function () { mark("home-painted-live"); updTell(); updAsk(); homeAsk(); });
     resetIdlePhoto();
+    // the native home asked for one screen (?screen=): open it over everything
+    screenOpen();
   }
 
   if (MOCK || PREVIEW) {
