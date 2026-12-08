@@ -53,6 +53,11 @@ class TopShelfView(
         addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         addView(sub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (0.75f * u).toInt() })
     }
+    /** Bumped by every show/hide: a picture that comes back for an older one is dropped. */
+    private var generation = 0
+    /** The show whose picture is in the view (tests, HomeView). */
+    var artFor: String? = null
+        private set
     private var pending: Runnable? = null
     private var pendingPkg: String? = null
 
@@ -112,7 +117,10 @@ class TopShelfView(
         visibility = View.VISIBLE
         if (!same) {
             val url = e.poster
-            if (url != null) Posters.load(context, url, 1920) { b -> if (current?.id == e.id && b != null) art.setImageBitmap(b) }
+            val g = ++generation
+            if (url != null) Posters.load(context, url, 1920, cache = false, onTop = true, live = { g == generation && current?.id == e.id }) { b ->
+                if (b != null) { art.setImageBitmap(b); artFor = e.id }
+            }
         }
         animate().cancel()
         animate().alpha(1f).setDuration(400).start()
@@ -121,8 +129,9 @@ class TopShelfView(
     private fun hide() {
         if (current == null && visibility == View.GONE) return
         current = null
+        generation++
         animate().cancel()
-        animate().alpha(0f).setDuration(200).withEndAction { if (current == null) { visibility = View.GONE; art.setImageDrawable(null) } }.start()
+        animate().alpha(0f).setDuration(200).withEndAction { if (current == null) { visibility = View.GONE; art.setImageDrawable(null); artFor = null } }.start()
     }
 
     override fun onDetachedFromWindow() {

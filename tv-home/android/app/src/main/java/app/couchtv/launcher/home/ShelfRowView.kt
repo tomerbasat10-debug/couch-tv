@@ -213,5 +213,6 @@ class ShelfRowView(
         val s = list.getOrNull(focusIndex) ?: return
         runCatching { onDismiss(s.id) }
         bind(list.filter { it.id != s.id })
+        list.getOrNull(focusIndex)?.let { runCatching { onFocusShow?.invoke(it) } }
     }
 }

@@ -23,7 +23,8 @@ import java.util.TimeZone
  * OK on Now playing calls [onOpenPlaying] (the caller opens Spotify / the player's app by package); OK on a chip
  * calls [onOpenWeb]("reminders"). The Shabbat card itself is not focusable. Up/Down move between the focusable
  * cards; unhandled keys go to the parent. HomeView calls [sync] about every 15 s so candle lighting and havdalah
- * switch the look on time, and sets [dimView] to BackgroundView's night dim so the look can tint it.
+ * switch the look on time (a sync inside the same minute with the same data does nothing), and adds [glowView] above
+ * BackgroundView and applies the colour [shabbatLook] returns to the date.
  */
 class CardsView(
     c: Context,
@@ -32,8 +33,11 @@ class CardsView(
     internal val u: Float = homeUnit(c),
 ) : FrameLayout(c) {
     var onKey: (() -> Unit)? = null
-    /** The night-dim view to tint with the candlelight (BackgroundView.dim); null leaves tinting to the caller. */
-    var dimView: View? = null
+    /**
+     * The candlelight overlay (the web's .shabbat-glow). HomeView adds it right above BackgroundView, MATCH_PARENT;
+     * it is visible whenever [lookOn], by day or night, and takes no touches.
+     */
+    val glowView = ShabbatGlowView(c)
 
     private val column = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
@@ -54,7 +58,11 @@ class CardsView(
 
     private var items: List<Item> = emptyList()
     private var data: Data? = null
-    private class Data(val shabbat: ShabbatTimes?, val look: Boolean, val playing: Playing?, val chips: List<Chip>, val h24: Boolean, val lang: String?, val tz: TimeZone)
+    private data class Data(val shabbat: ShabbatTimes?, val look: Boolean, val playing: Playing?, val chips: List<Chip>, val h24: Boolean, val lang: String?, val tz: TimeZone)
+    private var renderedMinute = Long.MIN_VALUE
+    /** How many times the cards were rebuilt (tests: a sync inside the same minute must not rebuild). */
+    internal var renders = 0
+        private set
 
     var focusIndex = -1
         private set
@@ -93,24 +101,25 @@ class CardsView(
         now: Long = System.currentTimeMillis(),
         tz: TimeZone = TimeZone.getDefault(),
     ) {
-        data = Data(shabbat, shabbatLook, playing, chips, h24, lang, tz)
+        val d = Data(shabbat, shabbatLook, playing, chips, h24, lang, tz)
+        if (d == data && now / 60_000L == renderedMinute) return   // nothing changed
+        data = d
         render(now)
     }
 
     /** Re-evaluates the Shabbat look and the "when" lines at [now] (HomeView, every ~15 s). */
-    fun sync(now: Long = System.currentTimeMillis()) { if (data != null) render(now) }
+    fun sync(now: Long = System.currentTimeMillis()) { if (data != null && now / 60_000L != renderedMinute) render(now) }
 
     /**
-     * The Shabbat look (app.css html.shabbat-mode): the warm tint on the night dim and the greeting. Returns the tint
-     * colour when [on], else black (the dim's usual colour); applied to [dimView] when it is set. The greeting text is
-     * set by bind (it carries havdalah's time).
+     * The Shabbat look (app.css html.shabbat-mode): the glow overlay and the greeting, shown whenever [on], day or
+     * night. Returns the colour the date text should take (warm when on, white when off); HomeView applies it.
+     * The greeting text is set by bind (it carries havdalah's time).
      */
     fun shabbatLook(on: Boolean): Int {
-        val col = if (on) SHABBAT_TINT else Color.BLACK
-        dimView?.setBackgroundColor(col)
         lookOn = on
+        glowView.visibility = if (on) View.VISIBLE else View.GONE
         greeting.visibility = if (on) View.VISIBLE else View.GONE
-        return col
+        return if (on) SHABBAT_DATE else Color.WHITE
     }
 
     private fun clock(ms: Long, h24: Boolean, tz: TimeZone): String {
@@ -123,6 +132,8 @@ class CardsView(
 
     private fun render(now: Long) {
         val d = data ?: return
+        renderedMinute = now / 60_000L
+        renders++
         runCatching {
             val txt = localized(context, d.lang)
             val keepKey = items.getOrNull(focusIndex)?.key
@@ -269,7 +280,7 @@ class CardsView(
     }
 
     companion object {
-        /** The candlelight on the night dim: the web's shabbat-glow warm brown (rgba 84, 36, 10). */
-        const val SHABBAT_TINT: Int = 0xFF54240A.toInt()
+        /** The date's colour on Shabbat (app.css html.shabbat-mode .date: #fff1d6). */
+        const val SHABBAT_DATE: Int = 0xFFFFF1D6.toInt()
     }
 }

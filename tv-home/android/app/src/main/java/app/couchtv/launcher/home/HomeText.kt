@@ -33,45 +33,92 @@ internal fun glass(u: Float, radius: Float, tint: Int = Color.argb(82, 30, 20, 2
 }
 
 /**
- * Pictures by address (Keep watching posters, Top Shelf art, people): memory, then the network or a content/file uri,
- * always off the main thread. [maxPx] bounds the long side so a poster never costs a full-size bitmap.
+ * Pictures by address (Keep watching posters, Top Shelf art): the network or a content/file uri, always off the main
+ * thread. Posters are cached by bytes ([BUDGET] 24 MB); Top Shelf art is not cached and has its own single thread
+ * ([topExecutor]) and a [live] check made before the work and before the delivery, so a stale request costs nothing.
  */
 internal object Posters {
+    const val BUDGET = 24 * 1024 * 1024
+    const val MAX_BYTES = 8 * 1024 * 1024
+
     internal var executor: Executor = Executors.newFixedThreadPool(2) { r -> Thread(r, "posters").apply { isDaemon = true } }
-    private val mem = object : LruCache<String, Bitmap>(24) {}
+    internal var topExecutor: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "topshelf").apply { isDaemon = true } }
+    private val mem = object : LruCache<String, Bitmap>(BUDGET) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private val main = Handler(Looper.getMainLooper())
 
     fun peek(url: String): Bitmap? = mem.get(url)
+    internal fun cachePut(url: String, b: Bitmap) { mem.put(url, b) }
+    internal fun cacheBytes(): Int = mem.size()
+    internal fun cached(url: String): Boolean = mem.get(url) != null
 
-    /** [done] runs on the main thread with the picture, or null when it cannot be had. */
-    fun load(c: Context, url: String, maxPx: Int, done: (Bitmap?) -> Unit) {
-        mem.get(url)?.let { done(it); return }
+    /**
+     * Smallest power-of-two sample size with long side / sample <= [maxPx], so the result never exceeds [maxPx]
+     * (the old loop allowed up to twice that).
+     */
+    internal fun sampleFor(w: Int, h: Int, maxPx: Int): Int {
+        var sample = 1
+        while (maxOf(w, h) / sample > maxPx) sample *= 2
+        return sample
+    }
+
+    /**
+     * [done] runs on the main thread with the picture, or null when it cannot be had; it is not called at all when
+     * [live] has turned false. [cache] false (Top Shelf art) keeps the bitmap out of the cache; [onTop] puts the work
+     * on the Top Shelf thread.
+     */
+    fun load(c: Context, url: String, maxPx: Int, cache: Boolean = true, onTop: Boolean = false, live: () -> Boolean = { true }, done: (Bitmap?) -> Unit) {
+        if (cache) mem.get(url)?.let { if (live()) done(it); return }
         val app = c.applicationContext
-        executor.execute {
-            val b = runCatching { fetch(app, url, maxPx) }.getOrNull()
-            if (b != null) mem.put(url, b)
-            main.post { runCatching { done(b) } }
+        (if (onTop) topExecutor else executor).execute {
+            if (!live()) return@execute
+            val b = runCatching { fetch(app, url, maxPx, live) }.getOrNull()
+            if (b != null && cache) mem.put(url, b)
+            main.post { if (live()) runCatching { done(b) } }
         }
     }
 
-    private fun open(c: Context, url: String): java.io.InputStream? = when {
-        url.startsWith("http://") || url.startsWith("https://") ->
-            (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 8000 }.inputStream
+    private fun open(c: Context, url: String): Pair<java.io.InputStream, HttpURLConnection?>? = when {
+        url.startsWith("http://") || url.startsWith("https://") -> {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 6000; conn.readTimeout = 8000
+            conn.inputStream to conn
+        }
         url.startsWith("content:") || url.startsWith("file:") || url.startsWith("android.resource:") ->
-            c.contentResolver.openInputStream(android.net.Uri.parse(url))
-        else -> java.io.File(url).takeIf { it.isFile }?.inputStream()
+            c.contentResolver.openInputStream(android.net.Uri.parse(url))?.let { it to null }
+        else -> java.io.File(url).takeIf { it.isFile }?.inputStream()?.let { it to null }
     }
 
-    private fun fetch(c: Context, url: String, maxPx: Int): Bitmap? {
-        val bytes = open(c, url)?.use { it.readBytes() } ?: return null
+    /** At most [MAX_BYTES] are read; a longer answer gives null. */
+    private fun readCapped(i: java.io.InputStream): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = i.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > MAX_BYTES) return null
+        }
+        return out.toByteArray()
+    }
+
+    private fun fetch(c: Context, url: String, maxPx: Int, live: () -> Boolean): Bitmap? {
+        val (stream, conn) = open(c, url) ?: return null
+        val bytes = try { stream.use { readCapped(it) } } finally { runCatching { conn?.disconnect() } } ?: return null
+        if (!live()) return null   // checked again before the decode
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        var sample = 1
-        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= maxPx) sample *= 2
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        val sample = sampleFor(o.outWidth, o.outHeight, maxPx)
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    internal fun resetForTest() { mem.evictAll(); executor = Executors.newFixedThreadPool(2) }
+    internal fun resetForTest() {
+        mem.evictAll()
+        executor = Executors.newFixedThreadPool(2)
+        topExecutor = Executors.newSingleThreadExecutor()
+    }
 }
 
 /** The weather glyph by WMO code, as app.js wxIcon: storm 95+, rain 51+, cloud 3+/45/48, else sun by day or moon by night. */

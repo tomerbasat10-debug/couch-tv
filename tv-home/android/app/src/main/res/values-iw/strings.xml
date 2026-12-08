@@ -17,6 +17,6 @@
     <string name="shabbat_shalom">שבת שלום</string>
     <string name="shabbat_candles">הדלקת נרות</string>
     <string name="shabbat_havdalah">הבדלה %1$s</string>
-    <string name="np_title">מתנגן עכשיו</string>
+    <string name="np_title">מתנגן כעת</string>
     <string name="np_paused">מושהה</string>
 </resources>

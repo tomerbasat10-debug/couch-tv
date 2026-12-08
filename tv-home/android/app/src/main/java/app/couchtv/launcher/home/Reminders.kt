@@ -40,7 +40,7 @@ object Reminders {
 
 /**
  * The chip's short "when" line, the words of reminders.js whenText(r, true): Today, Tomorrow, the weekday inside the
- * coming week, else "Mon 12 Jan"; then ", 9:30 AM" unless it is an all-day one (which says "All day" here). Hebrew
+ * coming week, else "Mon 12 Jan"; then ", 9:30 AM" unless it is an all-day one (the label alone). Hebrew
  * and English; other languages fall back to English wording with their own weekday and month names.
  */
 object ReminderText {
@@ -61,7 +61,7 @@ object ReminderText {
             dd > today && dd < day0(addDays(today, 7)) -> fmt("EEEE")
             else -> fmt("EEE d MMM")
         }
-        if (chip.allDay) return label + ", " + (if (he) "כל היום" else "All day")
+        if (chip.allDay) return label   // like the web: the label alone
         val clock = if (h24) fmt("HH:mm") else {
             val c = java.util.Calendar.getInstance(tz).also { it.timeInMillis = chip.at }
             val h = c.get(java.util.Calendar.HOUR_OF_DAY)
