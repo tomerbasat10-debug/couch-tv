@@ -90,18 +90,25 @@ class GlassClockTest {
         draw(v)
     }
 
-    @Test fun liquidGlassDrawsAndIsTheDefault() {
+    @Test fun tintColoursTheDigitsAndNightDimsThem() {
         val v = view()
-        assertTrue(v.liquid)
         v.setTime(at(2026, 12, 5, 18, 50), true)
         draw(v)
+        v.tint = android.graphics.Color.rgb(240, 230, 250)
+        assertEquals(android.graphics.Color.rgb(240, 230, 250), v.colourForTest() or 0xFF000000.toInt())
         v.setDim(true)
-        draw(v)
+        assertEquals(android.graphics.Color.rgb(192, 184, 200), v.colourForTest() or 0xFF000000.toInt())
         v.setTime(at(2026, 12, 5, 18, 51), true)
         assertTrue(v.isRolling())
         draw(v)
-        v.liquid = false
-        draw(v)
-        assertFalse(v.liquid)
+    }
+
+    @Test fun clockTintIsAPaleVersionOfThePicture() {
+        assertEquals(android.graphics.Color.WHITE, ClockTint.from(null))
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(ClockTint.from(android.graphics.Color.rgb(20, 60, 200)), hsv)
+        assertTrue(hsv[0] in 220f..235f)      // still blue
+        assertTrue(hsv[1] <= 0.16f + 1e-4f)   // but pale
+        assertTrue(hsv[2] >= 0.97f)           // and bright
     }
 }

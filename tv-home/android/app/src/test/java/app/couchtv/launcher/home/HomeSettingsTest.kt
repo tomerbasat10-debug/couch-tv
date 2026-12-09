@@ -148,15 +148,4 @@ class HomeSettingsTest {
         HomeSettings.setWho(ctx, "Ann")
         assertEquals("Ann", HomeSettings.who(ctx))
     }
-
-    @Test fun clockIsLiquidGlassUnlessFrostedIsChosen() {
-        assertTrue(HomeSettings.read(ctx).clockLiquid)
-        st("""{"clock_style":"frosted"}""")
-        assertFalse(HomeSettings.read(ctx).clockLiquid)
-        st("""{"clock_style":"liquid"}""")
-        assertTrue(HomeSettings.read(ctx).clockLiquid)
-        st("{}")
-        config("""{"home":{"clock_style":"frosted"}}""")
-        assertFalse(HomeSettings.read(ctx).clockLiquid)
-    }
 }

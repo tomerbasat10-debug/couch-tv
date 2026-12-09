@@ -110,6 +110,9 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     internal val hasPlayer: Boolean get() = player != null
 
+    /** The place the aerial on screen shows ("Liwa"), or null while none is. */
+    val currentLabel: String? get() = if (showing) current?.label else null
+
     /** A video frame is on screen (started, rendered, not given up): the still is not needed over it. */
     val showing: Boolean get() = wanted && framed && !idle
 

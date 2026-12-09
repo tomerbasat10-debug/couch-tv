@@ -90,7 +90,33 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         maxLines = 1
         setShadowLayer(1.125f * u, 0f, 0.125f * u, Color.argb(64, 0, 0, 0))
     }
+    /** The screensaver's big clock (shown only in [saver]). */
     val clock = GlassClockView(a)
+    /** The regular home's clock: small, in the top corner, with the date and the aerial's place under it. */
+    val corner = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        gravity = Gravity.START
+    }
+    private fun cornerText(size: Float, alpha: Float, face: Typeface) = TextView(a).apply {
+        setTextColor(Color.WHITE)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * u)
+        typeface = face
+        this.alpha = alpha
+        maxLines = 1
+        includeFontPadding = false
+        setShadowLayer(0.75f * u, 0f, 0.125f * u, Color.argb(90, 0, 0, 0))
+    }
+    internal val cornerTime = cornerText(4.75f, 1f, clockFace(a)).apply { letterSpacing = -0.02f }
+    internal val cornerDate = cornerText(1.5f, 0.92f, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+    internal val cornerPlace = cornerText(1.3f, 0.75f, Typeface.create("sans-serif", Typeface.NORMAL))
+
+    /** The screensaver is on: only the aerial, the big clock and the date. */
+    internal var saver = false
+        private set
+    /** The key that woke the screensaver: its other half (the key up) is swallowed too, so it does nothing else. */
+    private var swallow = -1
+    private val idle = Runnable { idleNow() }
     val topBar = TopBarView(a, onWho = { n -> HomeSettings.setWho(a, n) }, onQuick = { q -> quick(q) }, onOpenWeb = { s -> a.openWebScreen(s) })
     val shelf = ShelfRowView(a, onOpen = { id -> a.openWatchNextItem(id) }, onDismiss = { id -> dismiss(id) })
     val dock: DockView = DockView(a, onOpen = { p -> a.launchPackage(p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
@@ -113,7 +139,18 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         addView(cards.glowView, full())
         addView(topShelf, full())
         addView(date, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        addView(clock, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP))   // the full width: its rim is width/120*0.14
+        addView(clock, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
+        corner.addView(cornerTime)
+        corner.addView(cornerDate, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (0.5f * u).toInt() })
+        corner.addView(cornerPlace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (0.25f * u).toInt() })
+        addView(corner, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT).apply {
+            topMargin = (3.25f * u).toInt(); leftMargin = (4f * u).toInt()
+        })
+        clock.visibility = View.GONE   // the regular home has the corner clock; the big one is the screensaver's
+        date.visibility = View.GONE
+        cornerPlace.visibility = View.GONE
+        date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 2.5f * u)
+        background.onAerial = { place -> cornerPlace.text = place ?: ""; cornerPlace.visibility = if (place.isNullOrEmpty()) View.GONE else View.VISIBLE }
         addView(topBar, topBar.placement())
         addView(cards, full())
         addView(shelf, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
@@ -154,11 +191,14 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         }
         main.removeCallbacks(tick)
         main.postDelayed(tick, SYNC_MS)
+        armIdle()
     }
 
     /** An app is in front: the video stops and frees its decoder, the ticks and Now playing stop. */
     fun pause() {
         resumed = false
+        main.removeCallbacks(idle)
+        leaveSaver(animate = false)
         unlisten?.invoke(); unlisten = null
         main.removeCallbacks(tick)
         background.pause()
@@ -203,6 +243,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         released = true
         unlisten?.invoke(); unlisten = null
         main.removeCallbacks(tick)
+        main.removeCallbacks(idle)
     }
 
     /** The network is back: the weather and Shabbat times, if they are due. */
@@ -211,6 +252,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     /** A web screen opened over the home: the aerial stops and frees its decoder until it closes. */
     fun webOpened() {
         covered = true
+        main.removeCallbacks(idle)
+        leaveSaver(animate = false)
         sleep.hide()
         runCatching { topShelf.rest(null, shows) }
         background.pause()
@@ -222,12 +265,14 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         covered = false
         if (resumed && firstDone) background.resume()
         refresh()
+        armIdle()
         val z = lastZone?.takeIf { it.parent === this && it.visibility == View.VISIBLE } ?: dock
         z.requestFocus()
     }
 
     /** The Home key: More apps and the menus close, and the first Dock tile has the focus. */
     fun home() {
+        leaveSaver(animate = true)
         sleep.hide()
         dock.requestFocus()
         dock.focusFirst()
@@ -235,13 +280,70 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /** A key was pressed (MainActivity, on every key the home gets). */
-    fun noteKey() = background.noteKey()
+    fun noteKey() {
+        background.noteKey()
+        armIdle()
+    }
+
+    // ---------------- the screensaver ----------------
+
+    /** Counts [SAVER_MS] again from now, while the home is in front with nothing over it. */
+    private fun armIdle() {
+        main.removeCallbacks(idle)
+        if (resumed && !covered && !released && !saver) main.postDelayed(idle, SAVER_MS)
+    }
+
+    /** No key for [SAVER_MS]: the screensaver, unless a menu, the grid or a move is in the way (then wait again). */
+    internal fun idleNow() {
+        if (!alive() || !resumed || covered || saver) return
+        val busy = screenOff || sleep.isShowing || focusedChild is AppGridView || dock.menuShowing || dock.lifting != null
+        if (busy) { armIdle(); return }
+        enterSaver()
+    }
+
+    /** Everything but the aerial fades out; the big clock and the date fade in, tinted from the picture. */
+    private fun enterSaver() {
+        saver = true
+        runCatching { topShelf.rest(null, shows) }
+        val tint = ClockTint.from(background.averageColour())
+        clock.tint = tint
+        date.setTextColor(tint)
+        clock.tz = tz
+        clock.setTime(System.currentTimeMillis(), settings.clock24)
+        for (v in chrome()) { v.animate().cancel(); v.animate().alpha(0f).setDuration(SAVER_FADE_MS).start() }
+        for (v in listOf(clock, date)) {
+            v.animate().cancel()
+            v.alpha = 0f
+            v.visibility = View.VISIBLE
+            v.animate().alpha(1f).setStartDelay(SAVER_FADE_MS / 2).setDuration(SAVER_FADE_MS).start()
+        }
+    }
+
+    /** Back to the regular home: the big clock goes, everything else comes back. */
+    private fun leaveSaver(animate: Boolean) {
+        if (!saver) return
+        saver = false
+        dateColour()
+        for (v in listOf(clock, date)) {
+            v.animate().cancel()
+            if (animate) v.animate().alpha(0f).setStartDelay(0).setDuration(200L).withEndAction { if (!saver) v.visibility = View.GONE }.start()
+            else { v.alpha = 0f; v.visibility = View.GONE }
+        }
+        for (v in chrome()) {
+            v.animate().cancel()
+            if (animate) v.animate().alpha(1f).setDuration(250L).start() else v.alpha = 1f
+        }
+        armIdle()
+    }
+
+    /** What the screensaver hides. Only faded (alpha), never hidden, so the focus stays where it was. */
+    private fun chrome(): List<View> = listOf(topBar, cards, shelf, dock, topShelf, corner, cards.glowView)
 
     // ---------------- drawing ----------------
 
     private fun place(h: Int) {
         if (h <= 0) return
-        val top = (h * CLOCK_TOP).toInt()
+        val top = (h * CLOCK_TOP).toInt()   // the screensaver clock; the date sits right on top of it
         val clp = clock.layoutParams as LayoutParams
         val dlp = date.layoutParams as LayoutParams
         val ch = (h * CLOCK_HEIGHT).toInt()
@@ -305,15 +407,20 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /** The date's colour follows the Shabbat look (CardsView.shabbatLook: warm when on, white when off). */
-    private fun dateColour() = date.setTextColor(cards.shabbatLook(cards.lookOn))
+    private fun dateColour() {
+        val c = cards.shabbatLook(cards.lookOn)
+        cornerDate.setTextColor(c)
+        if (!saver) date.setTextColor(c)
+    }
 
     /** The minute's work: the date, the night dim on the video and the clock, the clock itself. */
     private fun minute(now: Long) {
         lastMinute = now / 60_000L
         date.text = ClockText.date(now, localeTag(settings.language), tz)
+        cornerTime.text = ClockText.format(now, settings.clock24, tz)
+        cornerDate.text = date.text
         val night = AerialPolicy.isNight(now, tz)
         background.setNightDim(night)
-        clock.liquid = settings.clockLiquid
         clock.setDim(night)
         clock.tz = tz
         clock.setTime(now, settings.clock24)
@@ -405,6 +512,15 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         noteKey()
+        // the screensaver: the first key only wakes the home, down and up both
+        if (saver) {
+            if (e.action == KeyEvent.ACTION_DOWN) { swallow = e.keyCode; leaveSaver(animate = true) }
+            return true
+        }
+        if (e.keyCode == swallow) {
+            if (e.action == KeyEvent.ACTION_UP) swallow = -1
+            return true
+        }
         if (screenOff) {
             if (e.action == KeyEvent.ACTION_DOWN) { screenOff = false; runCatching { a.Native().setScreenOff(false) } }
             return true
@@ -511,8 +627,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     companion object {
         /** The web home's clock box: 30% of the screen high, its top at 15%. */
-        const val CLOCK_HEIGHT = 0.30f
-        const val CLOCK_TOP = 0.15f
+        /** The screensaver clock's box: 40% of the screen high, its top at 14%. */
+        const val CLOCK_HEIGHT = 0.40f
+        const val CLOCK_TOP = 0.14f
+        /** No key for this long: the screensaver (Apple TV's default is 5 minutes too). */
+        const val SAVER_MS = 5 * 60_000L
+        private const val SAVER_FADE_MS = 700L
         /** Keep watching sits above the Dock (2.875rem up, 9.75rem high) with 1.5rem between. */
         private const val SHELF_BOTTOM = 14.125f
         /** cards.sync() about every 15 s while in front; the minute's work when the minute turns. */

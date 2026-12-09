@@ -27,8 +27,6 @@ data class HomeSettings(
     val weather: Place?,
     /** app.js WX_F: ST.wx_unit, else config home.wx_unit, is "f". */
     val fahrenheit: Boolean = false,
-    /** The clock style: Liquid Glass unless ST.clock_style (else config home.clock_style) is "frosted". */
-    val clockLiquid: Boolean = true,
 ) {
     companion object {
         val DEFAULT = HomeSettings(
@@ -116,7 +114,6 @@ data class HomeSettings(
                 language = nonEmpty(st, "lang") ?: nonEmpty(home, "language"),
                 weather = weather,
                 fahrenheit = (nonEmpty(st, "wx_unit") ?: nonEmpty(home, "wx_unit")) == "f",
-                clockLiquid = (nonEmpty(st, "clock_style") ?: nonEmpty(home, "clock_style")) != "frosted",
             )
         }.getOrDefault(DEFAULT)
 
