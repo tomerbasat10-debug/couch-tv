@@ -17,31 +17,39 @@ PKG=app.couchtv.launcher
 CMP=$PKG/.MainActivity
 tvsh() { adb -s "$S" shell "$@" | tr -d '\r'; }
 med() { tr ' ' '\n' | grep -E '^[0-9]+$' | sort -n | awk '{a[NR]=$1} END {if (NR==0) print "n/a"; else print a[int((NR+1)/2)]}'; }
-start_ms() { tvsh am start -W -n "$CMP" | awk -F': ' '/TotalTime/ {print $2}'; }
-home() { tvsh am start -n "$CMP" >/dev/null 2>&1 || true; }
+# "STATE MS" of one launch; a launch the TV's own launcher got in front of reads "UNKNOWN -"
+start_ms() { tvsh am start -W -n "$CMP" | awk -F': ' '/LaunchState/ {split($2, a, " "); st=a[1]} /TotalTime/ {ms=$2} END {print (st ? st : "UNKNOWN") " " (ms ? ms : "-")}'; }
+on_top() { tvsh dumpsys activity activities | grep -q "topResumedActivity=.*$PKG/"; }
+# brings the home to the front and checks it is there (the TV's own launcher can take the front after a force-stop)
+home() { for t in 1 2 3 4 5; do on_top && return 0; tvsh am start -n "$CMP" >/dev/null 2>&1 || true; sleep 3; done; echo "| WARNING | the home would not come to the front | |"; }
 
 tvsh input keyevent KEYCODE_WAKEUP
 echo "| measure | value | runs |"
 echo "|---|---|---|"
 echo "| version | $(tvsh dumpsys package $PKG | awk -F= '/versionName/ {print $2; exit}') | |"
 
-cold=""; webview=0
+cold=""; lost=0; webview=0
 for i in $(seq "$RUNS"); do
   tvsh am force-stop $PKG
-  sleep 2
+  sleep 6   # the TV's own launcher comes up after a force-stop: let it settle first
   tvsh logcat -c -b events
-  cold="$cold $(start_ms)"
-  sleep 6
+  r=$(start_ms)
+  case "$r" in COLD*) cold="$cold ${r#COLD }" ;; *) lost=$((lost + 1)) ;; esac
+  # 22 s: past CrashGuard.SETTLE_MS (20 s), so the next force-stop is not counted as a crash (issue #6)
+  sleep 22
   tvsh logcat -d -b events | grep -q "SandboxedProcessService.*{$PKG" && webview=$((webview + 1)) || true
+  case "$r" in COLD*) on_top || lost=$((lost + 1)) ;; esac   # started, then covered
+  home
 done
 echo "| cold start (ms, median) | $(echo $cold | med) | $cold |"
+echo "| cold starts where the TV's own launcher ended in front | $lost of $RUNS | |"
 echo "| cold starts that started a WebView process | $webview of $RUNS | |"
 
 warm=""
 for i in $(seq "$RUNS"); do
   tvsh monkey -p "$OTHER" -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 || tvsh monkey -p "$OTHER" 1 >/dev/null 2>&1
   sleep 8
-  warm="$warm $(start_ms)"
+  r=$(start_ms); warm="$warm ${r#* }"
   sleep 4
 done
 echo "| warm return from $OTHER (ms, median) | $(echo $warm | med) | $warm |"

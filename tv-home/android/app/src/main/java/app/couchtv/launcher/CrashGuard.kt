@@ -13,6 +13,10 @@ import android.util.Log
  *   the process before a Java handler further down the chain runs;
  * - every uncaught Java exception, at any time.
  *
+ * A start that never settled is struck off again when Android says its process was killed rather than crashed
+ * (Android 11+, ApplicationExitInfo: the memory killer, a force-stop): on a 2 GB TV the memory killer ends the home
+ * behind an app all the time, and that must never hand the screen to the TV's own home (issue #6).
+ *
  * Two of either within a few minutes and couch-tv stands aside: the home opens the TV's own home
  * screen instead of itself, and the Home button watch stops bringing couch-tv back, until the
  * last one is ASIDE_MS old. Then it tries again by itself.
@@ -69,7 +73,8 @@ object CrashGuard {
 
     /** A fresh try: apply.sh sent new settings, or a new version of the app was installed. */
     fun reset(c: Context) {
-        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_crashes").remove("native_off_at").remove("native_off_boot").commit() }
+        runCatching { prefs(c).edit().remove("starts").remove("crashes").remove("native_crashes").remove("native_off_at").remove("native_off_boot")
+            .remove("exit_seen").commit() }
     }
 
     /** The home is starting fresh: written down until settled() says it lived. */
@@ -137,6 +142,7 @@ object CrashGuard {
 
     /** True while couch-tv has crashed too often lately, so the TV's own home should be on screen. */
     fun standingAside(c: Context): Boolean = runCatching {
+        forgetKills(c)
         val now = System.currentTimeMillis()
         listOf("crashes", "starts").any { key ->
             val recent = times(prefs(c).getString(key, "")).filter { it <= now && now - it < WINDOW_MS + ASIDE_MS }
@@ -167,6 +173,43 @@ object CrashGuard {
             Log.w("couchtv.guard", "couch-tv crashed twice lately: the TV's own home (${pick.packageName}) is on screen for a few minutes")
             true
         }.getOrDefault(false)
+    }
+
+    /** How a process of this app ended, per Android: when (wall clock), why, its status (the signal), its name. */
+    internal data class Exit(val at: Long, val reason: Int, val status: Int, val process: String)
+
+    /** Android 11+: this app's recent process ends, newest first; empty below that. Tests swap it. */
+    internal val realExits: (Context) -> List<Exit> = { c ->
+        if (android.os.Build.VERSION.SDK_INT < 30) emptyList() else runCatching {
+            c.getSystemService(android.app.ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(c.packageName, 0, 8)
+                .map { Exit(it.timestamp, it.reason, it.status, it.processName) }
+        }.getOrDefault(emptyList())
+    }
+    internal var exits: (Context) -> List<Exit> = realExits
+
+    /** A crash, a native crash, an ANR, a failed start, or an end Android could not name: these count. */
+    internal fun crashLike(e: Exit): Boolean = e.reason in CRASH_LIKE
+
+    // ApplicationExitInfo: REASON_UNKNOWN 0, REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7
+    private val CRASH_LIKE = setOf(0, 4, 5, 6, 7)
+
+    /**
+     * Strikes off the unsettled start of each process that Android says was killed, not crashed: for every end of the
+     * main process not read before, newest start at or before that end. Each end is read once ("exit_seen").
+     */
+    private fun forgetKills(c: Context) {
+        val p = prefs(c)
+        val seen = p.getLong("exit_seen", 0L)
+        val fresh = exits(c).filter { it.at > seen && it.process == c.packageName }
+        if (fresh.isEmpty()) return
+        var starts = times(p.getString("starts", ""))
+        for (e in fresh.sortedBy { it.at }) {
+            if (crashLike(e)) continue
+            val start = starts.filter { it <= e.at }.maxOrNull() ?: continue
+            starts = starts.filter { it != start }
+        }
+        p.edit().putString("starts", starts.joinToString(",")).putLong("exit_seen", fresh.maxOf { it.at }).commit()
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
