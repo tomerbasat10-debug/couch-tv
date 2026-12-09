@@ -138,7 +138,7 @@ object HomeData {
                 raw?.let { org.json.JSONObject(it).optJSONArray("packages") }
             }.getOrNull()
             val shown = runCatching {
-                home(ctx).getString("config", null)?.let { JSONObject(it).optJSONObject("home")?.optJSONArray("show_packages") }
+                HomeConfig.raw(ctx)?.let { JSONObject(it).optJSONObject("home")?.optJSONArray("show_packages") }
             }.getOrNull()
             listOfNotNull(savedOrder, shown).forEach { packages ->
                 for (i in 0 until packages.length()) packages.optString(i).takeIf { it.isNotEmpty() }?.let(launcherPkgs::add)
@@ -179,7 +179,7 @@ object HomeData {
         if (ctx.checkSelfPermission(READ_TV) != PackageManager.PERMISSION_GRANTED) return out
         try {
             val homeCfg = try {
-                val raw = home(ctx).getString("config", null)
+                val raw = HomeConfig.raw(ctx)
                 if (raw != null) JSONObject(raw).optJSONObject("home") else null
             } catch (e: Exception) {
                 null

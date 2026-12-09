@@ -120,6 +120,9 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
     var lifted = false
         private set
 
+    /** The Settings/More face: see-through glass at rest, solid when focused (the white ring sits behind it). */
+    private var sysPlate: GradientDrawable? = null
+
     init {
         clipChildren = false
         clipToPadding = false
@@ -137,7 +140,7 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
                     val pad = ((7f - 2.75f) / 2f * u).toInt()
                     setPadding(pad, pad, pad, pad)
                     setImageResource(if (kind == Kind.GEAR) R.drawable.dock_gear else R.drawable.dock_more)
-                    background = plate(Color.argb(36, 255, 255, 255))
+                    background = plate(SYS_REST).also { sysPlate = it }
                 }
             }
         }
@@ -183,6 +186,7 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
         focused = on
         lifted = lift
         image?.setColorFilter(if (on) null else DIM)
+        sysPlate?.setColor(if (on) SYS_FOCUSED else SYS_REST)
         word?.alpha = if (on) 1f else 0.82f
         val s = if (lift) 1.2f else if (on) 1.16f else 1f
         val ty = if (lift) -1.5f * u else if (on) -0.625f * u else 0f
@@ -222,6 +226,9 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
     }
 
     companion object {
+        private val SYS_REST = Color.argb(36, 255, 255, 255)
+        /** Opaque, so the white ring behind does not wash the white gear and dots out. */
+        private val SYS_FOCUSED = Color.rgb(58, 58, 64)
         private val DIM = LightingColorFilter(0xFFD1D1D1.toInt(), 0)   // the web's brightness(0.82) on resting icons
         /** app.css --spring: cubic-bezier(0.3, 1.32, 0.55, 1), a little past, then back. */
         private val SPRING = PathInterpolator(0.3f, 1.32f, 0.55f, 1f)

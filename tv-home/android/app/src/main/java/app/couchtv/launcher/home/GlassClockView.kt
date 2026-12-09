@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -64,8 +65,10 @@ private fun loadFace(c: Context): Typeface = try {
 } catch (e: Throwable) { Typeface.DEFAULT_BOLD }
 
 /**
- * The home's "bright glass" clock (app.css .gclock .fill/.rim/.sheen with .f-inter.f-clock, Lighter mode) drawn on a
- * Canvas, with Apple's soft roll for the digits that change. Draws to its own bounds; the parent sizes and places it.
+ * The home's clock, in one of two styles. Liquid Glass (the default; app.css .clock-liquid over a video): clear
+ * glass digits the background shows through, a soft dark edge just outside the outline so they read on a bright
+ * picture, a bright rim and a sheen from the top left. Frosted ("bright glass", ST.clock_style "frosted"): (app.css .gclock .fill/.rim/.sheen with .f-inter.f-clock, Lighter mode) drawn on a
+ * on a Canvas. Both with Apple's soft roll for the digits that change. Draws to its own bounds; the parent sizes and places it.
  */
 class GlassClockView(c: Context) : View(c) {
     private var h24 = true
@@ -88,6 +91,15 @@ class GlassClockView(c: Context) : View(c) {
     private val rimFill = paint()
     private val rim = paint(Paint.Style.STROKE)
     private val sheen = paint()
+    // Liquid Glass layers
+    private val edge = paint(Paint.Style.STROKE)
+    private val glass = paint()
+    private val lqSheen = paint()
+    private val lqRim = paint(Paint.Style.STROKE)
+
+    /** Liquid Glass (true) or the frosted bright glass (false). */
+    var liquid = true
+        set(v) { if (field == v) return; field = v; applyColors(); invalidate() }
     private var baseline = 0f
     private val ease = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)   // the web's cubic-bezier(0.2, 0.8, 0.2, 1)
     private var fillShader: Shader? = null
@@ -189,9 +201,16 @@ class GlassClockView(c: Context) : View(c) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         // 30% of 1080 = 324 px tall is 400 px of Inter (the web's 25rem); digits are centred in the box
         val size = h * 1.23f
-        for (p in listOf(fill, rimFill, rim, sheen)) { p.textSize = size; p.letterSpacing = -0.05f }
+        for (p in listOf(fill, rimFill, rim, sheen, edge, glass, lqSheen, lqRim)) { p.textSize = size; p.letterSpacing = -0.05f }
         // the web's rem at 1080p is 16 px (html font-size: 100vw / 120 on 1920 px); the rim is 0.14rem
-        rim.strokeWidth = (w / 120f) * 0.14f
+        val rem = w / 120f
+        rim.strokeWidth = rem * 0.14f
+        // .clock-liquid: edge -webkit-text-stroke 0.7rem blurred 0.3rem; rim 0.16rem
+        edge.strokeWidth = rem * 0.8f
+        edge.strokeJoin = Paint.Join.ROUND
+        edge.maskFilter = BlurMaskFilter(rem * 0.45f, BlurMaskFilter.Blur.NORMAL)
+        lqRim.strokeWidth = rem * 0.18f
+        lqRim.strokeJoin = Paint.Join.ROUND
         val r = Rect()
         fill.getTextBounds("0", 0, 1, r)
         val capTop = h / 2f - (r.bottom - r.top) / 2f
@@ -208,10 +227,38 @@ class GlassClockView(c: Context) : View(c) {
         val len = abs(w * dx) + abs(h * dy)
         val cx = w / 2f; val cy = h / 2f
         sheenGeom = floatArrayOf(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2)
+        glassTop = capTop; glassBottom = baseline
+        val b = Math.toRadians(165.0)
+        val ex = sin(b).toFloat(); val ey = (-cos(b)).toFloat()
+        val elen = abs(w * ex) + abs(h * ey)
+        lqGeom = floatArrayOf(cx - ex * elen / 2, cy - ey * elen / 2, cx + ex * elen / 2, cy + ey * elen / 2)
         applyColors()
     }
 
+    private var glassTop = 0f
+    private var glassBottom = 0f
+    private var lqGeom: FloatArray? = null
+
     private fun applyColors() {
+        // Liquid Glass; night: everything x0.8 (.clock-liquid.night brightness(0.8))
+        val k = if (dim) 0.8f else 1f
+        fun white(a: Float) = Color.argb((255 * a * k).toInt().coerceIn(0, 255), 255, 255, 255)
+        edge.color = Color.argb(70, 0, 0, 0)   // 0.27: between .has-video's 0.22 and the light scenes' 0.3
+        glass.shader = LinearGradient(0f, glassTop, 0f, glassBottom, white(0.26f), white(0.10f), Shader.TileMode.CLAMP)
+        lqGeom?.let {
+            lqSheen.shader = LinearGradient(
+                it[0], it[1], it[2], it[3],
+                intArrayOf(white(0.62f), white(0.08f), white(0f), white(0f), white(0.30f)),
+                floatArrayOf(0f, 0.26f, 0.55f, 0.76f, 1f), Shader.TileMode.CLAMP,
+            )
+            // the rim catches the light at the top left and again, fainter, at the bottom right
+            lqRim.shader = LinearGradient(
+                it[0], it[1], it[2], it[3],
+                intArrayOf(white(1f), white(0.62f), white(0.78f)),
+                floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+            )
+        }
+
         fill.shader = fillShader
         // night: one more brightness 0.72 on the fill (multiplies the colour); the 0.85 opacity stays
         fill.colorFilter = if (dim) PorterDuffColorFilter(Color.rgb(184, 184, 184), PorterDuff.Mode.MULTIPLY) else null
@@ -240,6 +287,7 @@ class GlassClockView(c: Context) : View(c) {
     }
 
     private fun glyph(canvas: Canvas, s: String, i: Int, x: Float, dy: Float, alpha: Float) {
+        if (liquid) { liquidGlyph(canvas, s, i, x, dy, alpha); return }
         canvas.save()
         canvas.translate(0f, dy)
         val fa = fill.alpha; val ra = rimFill.alpha; val sa = rim.alpha; val ha = sheen.alpha
@@ -252,6 +300,17 @@ class GlassClockView(c: Context) : View(c) {
         canvas.drawText(s, i, i + 1, x, baseline, rimFill)
         canvas.drawText(s, i, i + 1, x, baseline, rim)
         fill.alpha = fa; rimFill.alpha = ra; rim.alpha = sa; sheen.alpha = ha
+        canvas.restore()
+    }
+
+    private fun liquidGlyph(canvas: Canvas, s: String, i: Int, x: Float, dy: Float, alpha: Float) {
+        canvas.save()
+        canvas.translate(0f, dy)
+        val layers = arrayOf(edge, glass, lqSheen, lqRim)
+        val was = IntArray(layers.size) { layers[it].alpha }
+        if (alpha < 1f) layers.forEachIndexed { n, p -> p.alpha = (was[n] * alpha).toInt() }
+        for (p in layers) canvas.drawText(s, i, i + 1, x, baseline, p)
+        layers.forEachIndexed { n, p -> p.alpha = was[n] }
         canvas.restore()
     }
 

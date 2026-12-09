@@ -21,7 +21,11 @@ class HomeSettingsTest {
     @Before fun clean() {
         ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().clear().commit()
         ctx.getSharedPreferences("home", Context.MODE_PRIVATE).edit().clear().commit()
+        HomeConfig.resetForTest()
+        HomeConfig.bundledText = { null }   // the built-in config.js would bring this machine's config.json in
     }
+
+    @org.junit.After fun reset() = HomeConfig.resetForTest()
 
     private fun page(key: String, value: String) =
         ctx.getSharedPreferences("page", Context.MODE_PRIVATE).edit().putString(key, value).commit()
@@ -143,5 +147,16 @@ class HomeSettingsTest {
         assertNull(HomeSettings.who(ctx))
         HomeSettings.setWho(ctx, "Ann")
         assertEquals("Ann", HomeSettings.who(ctx))
+    }
+
+    @Test fun clockIsLiquidGlassUnlessFrostedIsChosen() {
+        assertTrue(HomeSettings.read(ctx).clockLiquid)
+        st("""{"clock_style":"frosted"}""")
+        assertFalse(HomeSettings.read(ctx).clockLiquid)
+        st("""{"clock_style":"liquid"}""")
+        assertTrue(HomeSettings.read(ctx).clockLiquid)
+        st("{}")
+        config("""{"home":{"clock_style":"frosted"}}""")
+        assertFalse(HomeSettings.read(ctx).clockLiquid)
     }
 }

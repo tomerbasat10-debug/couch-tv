@@ -89,4 +89,19 @@ class GlassClockTest {
         assertFalse(v.isRolling())
         draw(v)
     }
+
+    @Test fun liquidGlassDrawsAndIsTheDefault() {
+        val v = view()
+        assertTrue(v.liquid)
+        v.setTime(at(2026, 12, 5, 18, 50), true)
+        draw(v)
+        v.setDim(true)
+        draw(v)
+        v.setTime(at(2026, 12, 5, 18, 51), true)
+        assertTrue(v.isRolling())
+        draw(v)
+        v.liquid = false
+        draw(v)
+        assertFalse(v.liquid)
+    }
 }

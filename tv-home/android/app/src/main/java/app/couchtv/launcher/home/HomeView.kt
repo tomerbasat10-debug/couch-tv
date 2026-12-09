@@ -313,6 +313,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         date.text = ClockText.date(now, localeTag(settings.language), tz)
         val night = AerialPolicy.isNight(now, tz)
         background.setNightDim(night)
+        clock.liquid = settings.clockLiquid
         clock.setDim(night)
         clock.tz = tz
         clock.setTime(now, settings.clock24)

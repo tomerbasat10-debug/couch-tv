@@ -217,7 +217,7 @@ object HomeMode {
     /** The hidden switch: config.json home.native == false, or SharedPreferences "page" native.off == "true". */
     fun switchedOff(c: Context): Boolean {
         val cfg = runCatching {
-            val raw = c.getSharedPreferences("home", Context.MODE_PRIVATE).getString("config", null)
+            val raw = HomeConfig.raw(c)
             raw != null && JSONObject(raw).optJSONObject("home")?.opt("native") == false
         }.getOrDefault(false)
         if (cfg) return true

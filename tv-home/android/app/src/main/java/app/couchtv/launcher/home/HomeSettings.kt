@@ -27,6 +27,8 @@ data class HomeSettings(
     val weather: Place?,
     /** app.js WX_F: ST.wx_unit, else config home.wx_unit, is "f". */
     val fahrenheit: Boolean = false,
+    /** The clock style: Liquid Glass unless ST.clock_style (else config home.clock_style) is "frosted". */
+    val clockLiquid: Boolean = true,
 ) {
     companion object {
         val DEFAULT = HomeSettings(
@@ -47,9 +49,7 @@ data class HomeSettings(
         /** app.js loadSettings: the "s" object of tvhome.settings, else empty. */
         private fun st(c: Context): JSONObject = pageObj(c, "tvhome.settings")?.optJSONObject("s") ?: JSONObject()
 
-        private fun config(c: Context): JSONObject = runCatching {
-            JSONObject(c.getSharedPreferences(HOME, Context.MODE_PRIVATE).getString("config", null) ?: return@runCatching JSONObject())
-        }.getOrDefault(JSONObject())
+        private fun config(c: Context): JSONObject = HomeConfig.json(c)
 
         private fun strings(a: JSONArray?): List<String> =
             if (a == null) emptyList() else (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf { s -> s.isNotEmpty() } }
@@ -116,6 +116,7 @@ data class HomeSettings(
                 language = nonEmpty(st, "lang") ?: nonEmpty(home, "language"),
                 weather = weather,
                 fahrenheit = (nonEmpty(st, "wx_unit") ?: nonEmpty(home, "wx_unit")) == "f",
+                clockLiquid = (nonEmpty(st, "clock_style") ?: nonEmpty(home, "clock_style")) != "frosted",
             )
         }.getOrDefault(DEFAULT)
 
