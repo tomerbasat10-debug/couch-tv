@@ -101,3 +101,43 @@ Status: OPEN | TESTING | FIXED (measured) | WONTFIX (why) | DEFERRED (to stage N
 ## Known from the native-home ledger (to triage in stage 1)
 - ~40 deferred minors: `.superpowers/sdd/2026-12-05-native-home/progress.md`, lines "minor (deferred)".
 - TV checks still open: black gap between aerials, PixelCopy on Amlogic, Hebrew layout, Dock lean, BOOT_COUNT.
+
+## #9 Three Python tests read the old MainActivity (same kind as #7)
+- **Status:** OPEN (stage 1, item 4). Found 9 Dec night by the full local run.
+- **Evidence:** `test_bell_fibe_home` and `test_fire_settings_watch` split MainActivity.kt on `"private fun launchPackage"`;
+  native-home made it `internal fun launchPackage` (IndexError). `test_fire_launcher_apps` looks for `private fun appList()`
+  in MainActivity; the list moved to `home/HomeData.kt` (`HomeData.appList`).
+- **Checked by hand:** `launchPackage` still calls `FireWatch.fibeOpenedNow()` and keeps the settings rules
+  (`"com.android.tv.settings"`, `AMAZON_SETTINGS_PKG`, `startSettings`); HomeData still queries
+  `CATEGORY_LEANBACK_LAUNCHER`. Behaviour kept; the tests look in the wrong place.
+- **Fix:** split on `"fun launchPackage"`; read the app list from HomeData.kt. Note both in `docs/fork-changes.md`.
+
+## #10 versionName "0.13.33-native.N" cannot be updated to over the air
+- **Status:** OPEN (stage 7). Found 9 Dec night.
+- **Evidence:** `ReleaseChannel.stableOk` refuses any tag with a dash (`isPreTag`), so the stable channel never offers
+  `v0.13.33-native.2`; `compare("0.13.33-native.5", "0.13.33") < 0` (a dash part is a pre-release). `samsung/build.py`
+  wants `versionName = "X.Y.Z"` and already fails on `0.13.33-native.1` (`test_samsung_frame`:
+  "no versionName in tv-home/android/app/build.gradle.kts").
+- **Fix:** four numbers, `0.13.33.N`: stableOk true, newer than 0.13.33 and 0.13.33.(N-1), older than 0.13.34.
+  ReleaseChannelTest for these; samsung/build.py accepts an optional fourth number.
+
+## #11 Nothing is freed when Android asks (no onTrimMemory)
+- **Status:** OPEN (proposed for stage 1, item 9). Found 9 Dec night by reading the code.
+- **Evidence:** no `onTrimMemory` / `ComponentCallbacks2` anywhere in tv-home. On pause the aerial player is released
+  (`BackgroundView.pause`, so ExoPlayer's 11.6 MB goes), but the posters LRU (`HomeText.BUDGET` 24 MB) and the Dock
+  icon LruCache (48 entries) stay while yes+ is in front: that is what the low-memory killer weighs.
+- **Test:** PSS and oom_adj of couch-tv 60 s behind yes+; 10 × (yes+, 5 min, Home): how many cold starts.
+- **Fix:** on TRIM_MEMORY_UI_HIDDEN and above evict both caches (keep the return still); measure return time stays ≤ 200 ms.
+
+## #12 Browser tests: 9 failed in the full run; none is caused by native-home
+- **Status:** CHECKED (10 Dec). Each failure rerun alone on the branch and on a clean v0.13.33 copy (git archive), Edge
+  through Playwright 1.56.1, en-AU, Australia/Sydney.
+- **Pass when run alone (the full run was loaded, a Python run alongside):** athome, integrations, design_video,
+  widget_detail.
+- **Fail the same way on v0.13.33 (upstream or Windows, not ours):**
+  - connect_check: the clipboard on Windows gives CRLF ("\r\n").
+  - tv_fixes: "StandBy at 9pm: the line under the number is tomorrow's".
+  - look_switches: "first stutter: a strike, Lighter home stays off".
+  - lag_perf: a timing threshold ("commit per press more than halved", 21–22.5 ms on this PC).
+  - account_inbox: times out at 300 s on both. On the branch one more check failed ("the item's code was fetched
+    once (2)"); likely timing inside the same timeout. Recheck once on Linux CI (stage 7) before calling it upstream.
