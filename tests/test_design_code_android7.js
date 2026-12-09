@@ -38,7 +38,16 @@ for (const app of ["tv-home", "on-tv"]) {
   ok(/<base-config cleartextTrafficPermitted="true">/.test(nsc), app + ": plain http still allowed (bridge, the TV's own pages)");
   ok(/<certificates src="system" \/>/.test(nsc), app + ": the TV's own roots still trusted");
   ok(/<certificates src="@raw\/isrg_root_x1" \/>/.test(nsc) && /<certificates src="@raw\/isrg_root_x2" \/>/.test(nsc), app + ": both Let's Encrypt roots");
-  ok(!/src="user"/.test(nsc) && !/overridePins|domain-config/.test(nsc), app + ": no user roots, no per site rules");
+  ok(!/src="user"/.test(nsc) && !/overridePins/.test(nsc), app + ": no user roots, no pin overrides");
+  // the one per site rule allowed: tv-home's native home trusts Apple Root CA for Apple's aerial videos only
+  // (sylvan.apple.com, no subdomains), on top of the system roots (native-home fork, res/raw/apple_root_ca.cer)
+  const domains = nsc.match(/<domain-config>[\s\S]*?<\/domain-config>/g) || [];
+  if (app === "tv-home") {
+    ok(domains.length === 1, app + ": exactly one per site rule");
+    ok(/<domain includeSubdomains="false">sylvan\.apple\.com<\/domain>/.test(domains[0]) && (domains[0].match(/<domain /g) || []).length === 1, app + ": only for sylvan.apple.com");
+    ok(/<certificates src="system" \/>/.test(domains[0]) && /<certificates src="@raw\/apple_root_ca" \/>/.test(domains[0]) &&
+      (domains[0].match(/<certificates /g) || []).length === 2, app + ": the system roots plus Apple Root CA, nothing else");
+  } else ok(domains.length === 0, app + ": no per site rules");
   const man = fs.readFileSync(path.join(ROOT, app, "android/app/src/main/AndroidManifest.xml"), "utf8");
   ok(/android:networkSecurityConfig="@xml\/network_security_config"/.test(man), app + ": the manifest uses it");
   ok(/android:usesCleartextTraffic="true"/.test(man), app + ": Android 6 keeps plain http (it ignores the config)");

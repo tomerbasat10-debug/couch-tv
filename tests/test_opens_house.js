@@ -47,7 +47,8 @@ out = {}
 for e in t["refuse"] + t["pass"]:
     out[e] = [bool(smarthome.OPENS_HOUSE.fullmatch(e)), bool(HC.search(e))]
 print(json.dumps(out))`;
-const res = JSON.parse(execFileSync("python3", ["-c", py], { encoding: "utf8" }));
+// Windows installs Python as "python" (python3 there is only the Microsoft Store stub)
+const res = JSON.parse(execFileSync(process.platform === "win32" ? "python" : "python3", ["-c", py], { encoding: "utf8" }));
 T.refuse.forEach((e) => { ok(res[e][0], "bridge refuses " + e); ok(res[e][1], "home-config.py refuses " + e); });
 T.pass.forEach((e) => { ok(!res[e][0], "bridge lets " + e + " through"); ok(!res[e][1], "home-config.py lets " + e + " through"); });
 console.log("All " + n + " house test checks passed.");
