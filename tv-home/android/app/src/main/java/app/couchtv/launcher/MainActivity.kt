@@ -171,10 +171,6 @@ class MainActivity : Activity() {
         CrashGuard.nativeHome = nativeHome   // from here: a crash of the native home's own code counts against it
         CrashGuard.started(this)
         main.postDelayed({ CrashGuard.settled(this) }, CrashGuard.SETTLE_MS)
-        // Lets a computer inspect the page over ADB (chrome://inspect). Only reachable with ADB access.
-        // Right after power on the TV's WebView can still be getting ready: never crash over it.
-        runCatching { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
-        CrashGuard.install(this)   // the WebView puts its own crash handler in front: ours goes first again
         root = FrameLayout(this).apply { setBackgroundColor(GROUND) }
         val screenSize = android.graphics.Point().also { runCatching { @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealSize(it) } }
         val renderH = renderHeight(this)
@@ -817,7 +813,7 @@ class MainActivity : Activity() {
         main.postDelayed({ if (!pageReady) showFallback() }, SLOW_MS)
     }
 
-    private fun makeWebView(): WebView = WebView(this).apply {
+    private fun makeWebView(): WebView = run { prepareWebEngine(); WebView(this) }.apply {
         setBackgroundColor(GROUND)
         if (resumed) resumeTimers()   // a WebView made while the last one's pause is still in force (a renderer crash while covered)
         isFocusable = true
@@ -2385,7 +2381,25 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Lets a computer inspect the page over ADB (chrome://inspect; debug builds only). This call starts the WebView
+     * engine (Chromium), so it is made once per process, right before the first WebView. Right after power on the
+     * TV's WebView can still be getting ready: never crash over it.
+     */
+    private fun prepareWebEngine() {
+        if (webEngineReady) return
+        webEngineReady = true
+        webEngineStarts++
+        runCatching { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
+    }
+
     companion object {
+        @Volatile private var webEngineReady = false
+        /** How many times [prepareWebEngine] started the WebView engine in this process (tests). */
+        @Volatile internal var webEngineStarts = 0
+            private set
+        internal fun resetWebEngineForTest() { webEngineReady = false; webEngineStarts = 0 }
+
         @Volatile private var shown: java.lang.ref.WeakReference<MainActivity>? = null
         /** The phone's Home settings page with no computer (option A), started once for the app's life. */
         @Volatile private var phone: PhoneServer? = null
