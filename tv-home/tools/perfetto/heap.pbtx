@@ -1,0 +1,6 @@
+# A Java heap dump of the home (needs the benchmark build: profileable). Open it in ui.perfetto.dev,
+# or in Android Studio's profiler. Taken a few seconds after the trace starts.
+buffers { size_kb: 262144 fill_policy: DISCARD }
+data_sources { config { name: "android.java_hprof" java_hprof_config { process_cmdline: "app.couchtv.launcher" } } }
+data_source_stop_timeout_ms: 100000
+duration_ms: 20000

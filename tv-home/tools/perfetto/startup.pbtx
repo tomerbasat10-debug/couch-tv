@@ -1,0 +1,22 @@
+# A cold start of the home, 10 s: scheduling, CPU frequency, and the app's own trace sections.
+# Used by tools/trace.sh startup. Open the result in https://ui.perfetto.dev (it runs in the browser).
+buffers { size_kb: 65536 fill_policy: RING_BUFFER }
+data_sources { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "sched/sched_wakeup"
+  ftrace_events: "sched/sched_blocked_reason"
+  ftrace_events: "power/cpu_frequency"
+  ftrace_events: "task/task_newtask"
+  ftrace_events: "task/task_rename"
+  atrace_categories: "am"
+  atrace_categories: "wm"
+  atrace_categories: "view"
+  atrace_categories: "gfx"
+  atrace_categories: "input"
+  atrace_categories: "dalvik"
+  atrace_categories: "res"
+  atrace_categories: "binder_driver"
+  atrace_apps: "app.couchtv.launcher"
+} } }
+data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
+duration_ms: 10000

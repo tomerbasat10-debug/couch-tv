@@ -1,0 +1,65 @@
+#!/bin/sh
+# Measures the couch-tv home on a TV over ADB and prints one Markdown table row per measure.
+#
+#   SERIAL=<tv-ip>:5555 [RUNS=10] [OTHER=il.co.yes.yesplus] sh tv-home/tools/bench-native.sh
+#
+# - cold start: force-stop, then `am start -W -n` the activity itself (not a HOME intent: on some TVs
+#   that goes to the TV's own launcher). TotalTime is the system's own "Displayed" time.
+# - warm return: open OTHER, then bring the home back the same way (LaunchState HOT).
+# - frames: 30 Dock moves, then dumpsys gfxinfo (janky frames and percentiles).
+# - memory: 60 s at rest on the home, then dumpsys meminfo (the app, and any WebView process it started).
+# Median of RUNS for the times. Run on the build you want to measure (release or benchmark).
+set -eu
+S=${SERIAL:?set SERIAL to the adb serial of the TV}
+RUNS=${RUNS:-10}
+OTHER=${OTHER:-il.co.yes.yesplus}
+PKG=app.couchtv.launcher
+CMP=$PKG/.MainActivity
+tvsh() { adb -s "$S" shell "$@" | tr -d '\r'; }
+med() { tr ' ' '\n' | grep -E '^[0-9]+$' | sort -n | awk '{a[NR]=$1} END {if (NR==0) print "n/a"; else print a[int((NR+1)/2)]}'; }
+start_ms() { tvsh am start -W -n "$CMP" | awk -F': ' '/TotalTime/ {print $2}'; }
+home() { tvsh am start -n "$CMP" >/dev/null 2>&1 || true; }
+
+tvsh input keyevent KEYCODE_WAKEUP
+echo "| measure | value | runs |"
+echo "|---|---|---|"
+echo "| version | $(tvsh dumpsys package $PKG | awk -F= '/versionName/ {print $2; exit}') | |"
+
+cold=""; webview=0
+for i in $(seq "$RUNS"); do
+  tvsh am force-stop $PKG
+  sleep 2
+  tvsh logcat -c -b events
+  cold="$cold $(start_ms)"
+  sleep 6
+  tvsh logcat -d -b events | grep -q "SandboxedProcessService.*{$PKG" && webview=$((webview + 1)) || true
+done
+echo "| cold start (ms, median) | $(echo $cold | med) | $cold |"
+echo "| cold starts that started a WebView process | $webview of $RUNS | |"
+
+warm=""
+for i in $(seq "$RUNS"); do
+  tvsh monkey -p "$OTHER" -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 || tvsh monkey -p "$OTHER" 1 >/dev/null 2>&1
+  sleep 8
+  warm="$warm $(start_ms)"
+  sleep 4
+done
+echo "| warm return from $OTHER (ms, median) | $(echo $warm | med) | $warm |"
+
+home; sleep 5
+tvsh dumpsys gfxinfo $PKG reset >/dev/null
+for i in $(seq 15); do tvsh input keyevent KEYCODE_DPAD_RIGHT; done
+for i in $(seq 15); do tvsh input keyevent KEYCODE_DPAD_LEFT; done
+sleep 2
+g=$(tvsh dumpsys gfxinfo $PKG)
+echo "| frames rendered (30 Dock moves) | $(echo "$g" | awk -F': ' '/Total frames rendered/ {print $2; exit}') | |"
+echo "| janky frames | $(echo "$g" | awk -F': ' '/^Janky frames:/ {print $2; exit}') | |"
+for p in 50 90 95 99; do echo "| frame time ${p}th percentile | $(echo "$g" | awk -F': ' "/^${p}th percentile/ {print \$2; exit}") | |"; done
+
+sleep 60
+m=$(tvsh dumpsys meminfo $PKG)
+echo "| PSS at rest, app (KB) | $(echo "$m" | awk '/TOTAL PSS:/ {print $3; exit}') | |"
+for k in "Java Heap" "Native Heap" "Code" "Graphics"; do echo "| - $k (KB) | $(echo "$m" | awk -v k="$k:" 'index($0, k) {print $(NF-1); exit}') | |"; done
+echo "| WebView objects alive | $(echo "$m" | awk '/WebViews:/ {print $NF; exit}') | |"
+sb=$(tvsh dumpsys meminfo | awk "/sandboxed_process/" | head -1 | sed "s/^ *//")
+echo "| WebView process PSS | ${sb:-none} | |"

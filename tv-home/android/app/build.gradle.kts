@@ -60,6 +60,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("fixed") ?: signingConfigs.getByName("debug")
         }
+        // Measuring on the TV (tools/bench-native.sh, tools/perfetto): the release build exactly, plus
+        // <profileable android:shell="true"/> (src/benchmark/AndroidManifest.xml), so a user-build TV lets
+        // Perfetto take heap dumps and simpleperf sample it. Same key and package: it installs over release.
+        create("benchmark") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -170,6 +177,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-datasource:1.4.1")
     implementation("androidx.media3:media3-database:1.4.1")
+    // Debug builds only: finds leaked activities, views and WebViews by itself (Apache 2.0)
+    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
     // Unit tests for the plain Kotlin rules (FireWatchTest), run with testDebugUnitTest (EPL 1.0).
     testImplementation("junit:junit:4.13.2")
     // The real org.json for the smart home tests (HaReadingsTest, HomeAssistantTest): android.jar only

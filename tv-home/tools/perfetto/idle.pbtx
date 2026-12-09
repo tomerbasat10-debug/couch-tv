@@ -1,0 +1,12 @@
+# The home at rest for 60 s (the aerial playing): CPU, memory of every process each second, frames.
+buffers { size_kb: 65536 fill_policy: RING_BUFFER }
+data_sources { config { name: "linux.ftrace" ftrace_config {
+  ftrace_events: "sched/sched_switch"
+  ftrace_events: "power/cpu_frequency"
+  atrace_categories: "gfx"
+  atrace_categories: "view"
+  atrace_apps: "app.couchtv.launcher"
+} } }
+data_sources { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true proc_stats_poll_ms: 1000 } } }
+data_sources { config { name: "linux.sys_stats" sys_stats_config { meminfo_period_ms: 1000 } } }
+duration_ms: 60000
