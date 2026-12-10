@@ -122,7 +122,10 @@ Status: OPEN | TESTING | FIXED (measured) | WONTFIX (why) | DEFERRED (to stage N
   ReleaseChannelTest for these; samsung/build.py accepts an optional fourth number.
 
 ## #11 Nothing is freed when Android asks (no onTrimMemory)
-- **Status:** OPEN (proposed for stage 1, item 9). Found 9 Dec night by reading the code.
+- **Status:** FIXED in code, NOT MEASURED on the TV (10 Dec). HomeMemoryTest RED (no HomeMemory) → GREEN, 4 tests;
+  tv-home 408 pass. Rule: UI_HIDDEN keeps the newest quarter of the posters (6 MB) and the Dock icons; BACKGROUND and
+  above drop both caches. Bitmaps still held by views are not freed, so the TV measurement decides if a next step
+  (dropping the hidden views' pictures) is needed. Found 9 Dec night by reading the code.
 - **Evidence:** no `onTrimMemory` / `ComponentCallbacks2` anywhere in tv-home. On pause the aerial player is released
   (`BackgroundView.pause`, so ExoPlayer's 11.6 MB goes), but the posters LRU (`HomeText.BUDGET` 24 MB) and the Dock
   icon LruCache (48 entries) stay while yes+ is in front: that is what the low-memory killer weighs.

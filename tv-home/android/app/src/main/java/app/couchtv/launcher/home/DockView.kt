@@ -36,6 +36,9 @@ internal object DockIcons {
     private val main = Handler(Looper.getMainLooper())
 
     fun peek(pkg: String): Bitmap? = mem.get(pkg)
+    internal fun cachePut(pkg: String, b: Bitmap) { mem.put(pkg, b) }
+    /** Drops the icons kept in memory; they come back from HomeCache on disk (HomeMemory.trim). */
+    internal fun clear() = mem.evictAll()
 
     /** [done] runs on the main thread with the icon, or null (the tile then keeps its name on a plain tile). */
     fun load(c: Context, cache: HomeCache, pkg: String, done: (Bitmap?) -> Unit) {

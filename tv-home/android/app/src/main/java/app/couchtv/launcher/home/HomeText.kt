@@ -52,6 +52,8 @@ internal object Posters {
     internal fun cachePut(url: String, b: Bitmap) { mem.put(url, b) }
     internal fun cacheBytes(): Int = mem.size()
     internal fun cached(url: String): Boolean = mem.get(url) != null
+    /** Keeps the most recently used posters up to [bytes] (HomeMemory.trim). */
+    internal fun trimTo(bytes: Int) = mem.trimToSize(bytes)
 
     /**
      * Smallest power-of-two sample size with long side / sample <= [maxPx], so the result never exceeds [maxPx]

@@ -404,6 +404,12 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** Android asks for memory back: the native home's picture caches shrink or go (HomeMemory, issue #11). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        app.couchtv.launcher.home.HomeMemory.trim(level)
+    }
+
     override fun onPause() {
         super.onPause()
         resumed = false
