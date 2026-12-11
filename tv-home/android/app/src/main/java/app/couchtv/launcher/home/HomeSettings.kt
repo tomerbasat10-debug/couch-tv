@@ -183,6 +183,9 @@ data class HomeSettings(
             }
         }
 
+        /** A string list kept by this TV in tvhome.settings ("s"), e.g. hidden_apps; empty when none. */
+        fun stList(c: Context, key: String): List<String> = runCatching { strings(st(c).optJSONArray(key)) }.getOrDefault(emptyList())
+
         /** Who is watching: tvhome.who is a plain name (the web keeps the same plain string in localStorage). */
         fun who(c: Context): String? = pageRaw(c, "tvhome.who")?.takeIf { it.isNotEmpty() }
 

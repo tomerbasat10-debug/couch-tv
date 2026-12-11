@@ -22,4 +22,46 @@
     <string name="sleep_off">כבוי</string>
     <string name="sleep_minutes">%1$d דקות</string>
     <string name="web_loading">טוען</string>
+
+    <!-- native settings (11 Dec) -->
+    <string name="set_title">הגדרות</string>
+    <string name="set_hint">OK לפתוח · Back לסגור</string>
+    <string name="set_look">מראה</string>
+    <string name="set_weather">מזג אוויר</string>
+    <string name="set_apps">אפליקציות</string>
+    <string name="set_quick">כפתורים למעלה</string>
+    <string name="set_shabbat">שבת</string>
+    <string name="set_people">אנשים</string>
+    <string name="set_language">שפה</string>
+    <string name="set_tv">הטלוויזיה</string>
+    <string name="set_background">רקע</string>
+    <string name="set_bg_aerials">סרטוני Apple TV</string>
+    <string name="set_bg_silk">Silk</string>
+    <string name="set_clock">שעון</string>
+    <string name="set_clock_24">24 שעות</string>
+    <string name="set_clock_12">12 שעות</string>
+    <string name="set_place">מקום</string>
+    <string name="set_place_none">לא נבחר</string>
+    <string name="set_units">מעלות</string>
+    <string name="set_celsius">צלזיוס</string>
+    <string name="set_fahrenheit">פרנהייט</string>
+    <string name="set_hidden">אפליקציות מוסתרות</string>
+    <string name="set_none">אין</string>
+    <string name="set_hidden_count">%1$d מוסתרות</string>
+    <string name="set_howto">כדי להזיז או להסתיר אפליקציה, החזיקו OK עליה</string>
+    <string name="set_shabbat_mode">מצב שבת</string>
+    <string name="set_shabbat_look">מראה שבת</string>
+    <string name="set_on">פועל</string>
+    <string name="set_off">כבוי</string>
+    <string name="set_people_edit">עריכה מהטלפון</string>
+    <string name="set_wake">לפתוח את Couch TV כשהטלוויזיה נדלקת</string>
+    <string name="set_updates">בדיקת עדכונים</string>
+    <string name="set_update_available">גרסה %1$s זמינה</string>
+    <string name="set_updates_auto">להודיע על גרסה חדשה</string>
+    <string name="set_phone">הגדרה מהטלפון</string>
+    <string name="set_android">הגדרות אנדרואיד</string>
+    <string name="set_help">עזרה ואיפוס</string>
+    <string name="set_designs">עיצובים</string>
+    <string name="set_advanced">מתקדם (המסך הישן)</string>
+    <string name="set_version">גרסה</string>
 </resources>

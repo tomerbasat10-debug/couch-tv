@@ -26,4 +26,46 @@
     <string name="sleep_off">Off</string>
     <string name="sleep_minutes">%1$d minutes</string>
     <string name="web_loading">Loading</string>
+
+    <!-- native settings (11 Dec) -->
+    <string name="set_title">Settings</string>
+    <string name="set_hint">OK to open · Back to close</string>
+    <string name="set_look">Look</string>
+    <string name="set_weather">Weather</string>
+    <string name="set_apps">Apps</string>
+    <string name="set_quick">Top buttons</string>
+    <string name="set_shabbat">Shabbat</string>
+    <string name="set_people">People</string>
+    <string name="set_language">Language</string>
+    <string name="set_tv">This TV</string>
+    <string name="set_background">Background</string>
+    <string name="set_bg_aerials">Apple TV aerials</string>
+    <string name="set_bg_silk">Silk</string>
+    <string name="set_clock">Clock</string>
+    <string name="set_clock_24">24 hours</string>
+    <string name="set_clock_12">12 hours</string>
+    <string name="set_place">Place</string>
+    <string name="set_place_none">Not set</string>
+    <string name="set_units">Degrees</string>
+    <string name="set_celsius">Celsius</string>
+    <string name="set_fahrenheit">Fahrenheit</string>
+    <string name="set_hidden">Hidden apps</string>
+    <string name="set_none">None</string>
+    <string name="set_hidden_count">%1$d hidden</string>
+    <string name="set_howto">To move or hide an app, hold OK on it</string>
+    <string name="set_shabbat_mode">Shabbat mode</string>
+    <string name="set_shabbat_look">Shabbat look</string>
+    <string name="set_on">On</string>
+    <string name="set_off">Off</string>
+    <string name="set_people_edit">Edit from your phone</string>
+    <string name="set_wake">Open Couch TV when the TV comes on</string>
+    <string name="set_updates">Check for updates</string>
+    <string name="set_update_available">%1$s is available</string>
+    <string name="set_updates_auto">Tell me about new versions</string>
+    <string name="set_phone">Set up from your phone</string>
+    <string name="set_android">Android settings</string>
+    <string name="set_help">Help and reset</string>
+    <string name="set_designs">Designs</string>
+    <string name="set_advanced">Advanced (old screen)</string>
+    <string name="set_version">Version</string>
 </resources>
