@@ -1,0 +1,18 @@
+# From the home: focus the Dock's gear tile. The Dock ends with Settings then More apps, and Right stops at the end,
+# so: Right past the end, then one Left. (Labels of unfocused tiles are transparent but still in the hierarchy,
+# so "Settings is visible" cannot tell where the focus is.)
+appId: app.couchtv.launcher
+---
+# Home: Maestro's UI automation suspends accessibility services, so couch-tv's Home button watch cannot bring
+# the home back during a run; launchApp does. (Home itself is covered by WebScreensTest.gearOpensNativeSettings.)
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sleep timer"
+    timeout: 10000
+- waitForAnimationToEnd
+- repeat:
+    times: 14
+    commands:
+      - pressKey: Remote Dpad Right
+- pressKey: Remote Dpad Left

@@ -1,0 +1,15 @@
+# Open the app without clearing its data. Clearing it unbinds the Home button watch for ~25 s (it rebinds by
+# itself), and during that time Home stays on Google's home, which would derail any flow that presses Home.
+appId: app.couchtv.launcher
+---
+- launchApp:
+    stopApp: false
+- repeat:
+    while:
+      visible: "Allow"
+    times: 4
+    commands:
+      - pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: "Sleep timer"
+    timeout: 15000

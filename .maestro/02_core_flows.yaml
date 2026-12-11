@@ -1,0 +1,70 @@
+appId: app.couchtv.launcher
+name: 02 core flows - native settings, sleep menu, More apps
+---
+- runFlow: subflows/start_clean.yaml
+
+# --- native settings from the gear ---
+- runFlow: subflows/to_gear.yaml
+- pressKey: Remote Dpad Center
+- assertVisible: "Look"
+- assertVisible: "Weather"
+- assertVisible: "Top buttons"
+- assertVisible: "This TV"
+- takeScreenshot: 02_settings_root
+
+# Look: background and clock
+- pressKey: Remote Dpad Center
+- assertVisible: 'Background'
+- assertVisible: "Clock"
+- pressKey: Remote Dpad Down
+- copyTextFrom:
+    text: "(12|24) hours"
+- pressKey: Remote Dpad Center
+- assertNotVisible: '${maestro.copiedText}'
+- takeScreenshot: 02_look_clock_flipped
+- pressKey: Back
+- assertVisible: "Top buttons"
+
+# Top buttons: the list opens straight away
+- pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+- assertVisible: "Sleep timer"
+- assertVisible: "Screen off"
+- takeScreenshot: 02_top_buttons
+- pressKey: Back
+
+# This TV page
+- repeat:
+    times: 5
+    commands:
+      - pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+- assertVisible: "Open Couch TV when the TV comes on"
+- assertVisible: "Version"
+- takeScreenshot: 02_this_tv
+- pressKey: Back
+- pressKey: Back
+- assertNotVisible: "Top buttons"
+
+# --- sleep menu (B1) ---
+- pressKey: Remote Dpad Up
+- repeat:
+    times: 6
+    commands:
+      - pressKey: Remote Dpad Right
+- pressKey: Remote Dpad Center
+- assertVisible: "Off"
+- assertVisible: "15 minutes"
+- takeScreenshot: 02_sleep_menu
+- pressKey: Back
+- assertNotVisible: "15 minutes"
+
+# --- More apps (B2) ---
+- runFlow: subflows/to_gear.yaml
+- pressKey: Remote Dpad Right
+- pressKey: Remote Dpad Center
+- takeScreenshot: 02_more_apps
+- pressKey: Back
+- assertVisible: '\d{1,2}:\d{2}'

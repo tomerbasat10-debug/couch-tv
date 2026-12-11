@@ -1,0 +1,11 @@
+appId: app.couchtv.launcher
+name: 01 smoke - the home opens, clock and Dock render, no crash
+---
+- runFlow: subflows/start_clean.yaml
+- assertVisible: '\d{1,2}:\d{2}'
+- assertVisible:
+    text: "YouTube"
+- takeScreenshot: 01_home
+- pressKey: Remote Dpad Up
+- pressKey: Remote Dpad Down
+- assertVisible: '\d{1,2}:\d{2}'

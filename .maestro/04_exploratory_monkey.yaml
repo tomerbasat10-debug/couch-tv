@@ -1,0 +1,21 @@
+appId: app.couchtv.launcher
+name: 04 monkey - random remote keys for a while, then the home must still be there
+---
+- runFlow: subflows/start_clean.yaml
+- repeat:
+    times: 60
+    commands:
+      - pressKey: Remote Dpad Right
+      - pressKey: Remote Dpad Down
+      - pressKey: Remote Dpad Center
+      - pressKey: Remote Dpad Up
+      - pressKey: Back
+# Home: Maestro's UI automation suspends accessibility services, so couch-tv's Home button watch cannot bring
+# the home back during a run; launchApp does. (Home itself is covered by WebScreensTest.gearOpensNativeSettings.)
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sleep timer"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: '\d{1,2}:\d{2}'

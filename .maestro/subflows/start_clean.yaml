@@ -1,0 +1,28 @@
+# Fresh app data, English (the emulator's own language). After a reset Android may ask for the TV listings
+# permission and the app may show its first-run card, each a moment after launch: handle whichever shows, until the
+# home's own sleep button is there.
+appId: app.couchtv.launcher
+---
+- launchApp:
+    clearState: true
+    stopApp: true
+- repeat:
+    while:
+      notVisible: "Sleep timer"
+    times: 12
+    commands:
+      - runFlow:
+          when:
+            visible: "Allow"
+          commands:
+            - pressKey: Remote Dpad Center
+      - runFlow:
+          when:
+            visible: ".*Couch TV open every time.*"
+          commands:
+            - pressKey: Remote Dpad Center
+      - extendedWaitUntil:
+          visible: "(Sleep timer|Allow|.*Couch TV open every time.*)"
+          timeout: 3000
+          optional: true
+- assertVisible: "Sleep timer"

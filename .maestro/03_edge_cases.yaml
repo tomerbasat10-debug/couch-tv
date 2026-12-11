@@ -1,0 +1,79 @@
+appId: app.couchtv.launcher
+name: 03 edge cases - repeated keys, Home and Back from everywhere, language switch
+---
+- runFlow: subflows/start_clean.yaml
+
+# Back on the home never leaves it
+- repeat:
+    times: 5
+    commands:
+      - pressKey: Back
+- assertVisible: '\d{1,2}:\d{2}'
+
+# open/close the settings quickly, many times
+- runFlow: subflows/to_gear.yaml
+- repeat:
+    times: 8
+    commands:
+      - pressKey: Remote Dpad Center
+      - pressKey: Back
+- assertNotVisible: "Top buttons"
+
+# Bringing the app forward while deep in the settings closes them
+- pressKey: Remote Dpad Center
+- pressKey: Remote Dpad Center
+# Home: Maestro's UI automation suspends accessibility services, so couch-tv's Home button watch cannot bring
+# the home back during a run; launchApp does. (Home itself is covered by WebScreensTest.gearOpensNativeSettings.)
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sleep timer"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertNotVisible: 'Background'
+- assertNotVisible: "Top buttons"
+
+# Down/Up past both ends of a list stays inside it
+- runFlow: subflows/to_gear.yaml
+- pressKey: Remote Dpad Center
+- repeat:
+    times: 15
+    commands:
+      - pressKey: Remote Dpad Down
+- repeat:
+    times: 15
+    commands:
+      - pressKey: Remote Dpad Up
+- assertVisible: "Look"
+
+# Language: Hebrew from the panel, the panel redraws in Hebrew, then back to English
+- repeat:
+    times: 6
+    commands:
+      - pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+# the list opens at its top (English); Hebrew is the 12th language (SettingsModel.LANGS). Maestro cannot see
+# which row the panel highlights, so the steps are counted.
+- repeat:
+    times: 11
+    commands:
+      - pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+- assertVisible: "שפה"
+- takeScreenshot: 03_hebrew_language
+- pressKey: Back
+- assertVisible: "הגדרות"
+- takeScreenshot: 03_hebrew_root
+- pressKey: Remote Dpad Center
+# the list opens at its top again: English is the first row
+- pressKey: Remote Dpad Center
+- assertVisible: "Language"
+# Home: Maestro's UI automation suspends accessibility services, so couch-tv's Home button watch cannot bring
+# the home back during a run; launchApp does. (Home itself is covered by WebScreensTest.gearOpensNativeSettings.)
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Sleep timer"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: '\d{1,2}:\d{2}'
