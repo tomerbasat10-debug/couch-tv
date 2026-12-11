@@ -225,4 +225,26 @@ class DockFocusTest {
         val tileCentre = d.left + panel.left + tile.left + tile.width / 2f
         assertTrue("menu centre $menuCentre vs tile centre $tileCentre", kotlin.math.abs(menuCentre - tileCentre) <= 1f)
     }
+
+    /** B2 (walkthrough 11 Dec): More apps opened over the cards, Keep watching and Top Shelf; the home hides them on this signal. */
+    @Test fun moreReportsOpenAndClose() {
+        val act = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val d = dock()
+        val root = FrameLayout(act).apply { addView(d, d.placement()) }
+        act.setContentView(root)
+        val calls = ArrayList<Boolean>()
+        d.onMore = { calls.add(it) }
+        d.requestFocus()
+        repeat(5) { press(d, KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertEquals(DockView.MORE, d.focusedKey)
+        press(d, KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(true), calls)
+        root.findFocus()!!.let { g ->
+            g.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            g.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        assertEquals(listOf(true, false), calls)
+        d.focusFirst()
+        assertEquals("no grid open: no second close", listOf(true, false), calls)
+    }
 }

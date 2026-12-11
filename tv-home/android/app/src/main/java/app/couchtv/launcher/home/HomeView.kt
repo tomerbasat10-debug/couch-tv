@@ -164,6 +164,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         place(dm.heightPixels)
         dock.cache = cache
         dock.onSettings = { a.openWebScreen("settings") }
+        // More apps covers the area above the Dock: the widgets there fade out under it, like the screensaver's
+        // chrome (alpha only, so each keeps its own visibility rules), and come back when it closes (B2).
+        dock.onMore = { open ->
+            for (v in listOf(cards, shelf, topShelf, cards.glowView)) { v.animate().cancel(); v.animate().alpha(if (open) 0f else 1f).setDuration(150L).start() }
+        }
         dock.onInfo = { p -> a.showAppInfo(p) }
         dock.onUninstall = { p -> a.uninstallApp(p) }
         // the still only, decoded once: the aerial starts with the first refresh, after the first frame

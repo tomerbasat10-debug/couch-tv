@@ -255,6 +255,8 @@ class DockView(
     internal val u: Float = homeUnit(c),
 ) : FrameLayout(c) {
     var onSettings: (() -> Unit)? = null
+    /** More apps opened (true) or closed (false): HomeView hides the widgets the grid would cover (B2). */
+    var onMore: ((open: Boolean) -> Unit)? = null
     var onKey: (() -> Unit)? = null
     /** MainActivity.showAppInfo / uninstallApp. */
     var onInfo: ((String) -> Unit)? = null
@@ -524,6 +526,7 @@ class DockView(
         panel.visibility = View.INVISIBLE
         paint(false)
         g.requestFocus()
+        runCatching { onMore?.invoke(true) }
     }
 
     /**
@@ -546,6 +549,7 @@ class DockView(
         panel.visibility = View.VISIBLE
         paint(false)
         requestFocus()
+        runCatching { onMore?.invoke(false) }
     }
 
     companion object {
