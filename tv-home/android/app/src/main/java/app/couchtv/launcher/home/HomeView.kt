@@ -581,6 +581,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         /** Opens on the row nearest the time left ([left] minutes; 0: Off). */
         fun show(left: Int) {
             index = if (left <= 0) 0 else MINUTES.indices.drop(1).minByOrNull { kotlin.math.abs(MINUTES[it] - left) } ?: 0
+            armed = false
             paint()
             visibility = View.VISIBLE
         }
@@ -597,17 +598,22 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
             }
         }
 
+        /** An OK went down while this menu was open: only its release picks, never the release of the OK that opened it. */
+        private var armed = false
+
         /** Every key while open; Back closes, OK picks. */
         fun handle(e: KeyEvent): Boolean {
             val k = e.keyCode
+            val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
             if (e.action == KeyEvent.ACTION_DOWN) {
-                when (k) {
-                    KeyEvent.KEYCODE_DPAD_UP -> if (index > 0) { index--; paint() }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> if (index < rows.size - 1) { index++; paint() }
-                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> close()
+                when {
+                    ok -> if (e.repeatCount == 0) armed = true
+                    k == KeyEvent.KEYCODE_DPAD_UP -> if (index > 0) { index--; paint() }
+                    k == KeyEvent.KEYCODE_DPAD_DOWN -> if (index < rows.size - 1) { index++; paint() }
+                    k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE -> close()
                 }
-            } else if (e.action == KeyEvent.ACTION_UP &&
-                (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            } else if (e.action == KeyEvent.ACTION_UP && ok && armed) {
+                armed = false
                 val m = MINUTES[index]
                 close()
                 runCatching { onPick(m) }
