@@ -42,7 +42,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     }
     internal val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = glass(u, 2.75f * u, Color.argb(235, 28, 28, 34))   // 92%: with no blur, the Dock showed through at 82%.apply { setStroke(1, Color.argb(36, 255, 255, 255)) }
+        // 92%: with no blur behind it, the Dock's tiles showed through at 82%
+        background = glass(u, 2.75f * u, Color.argb(235, 28, 28, 34)).apply { setStroke(1, Color.argb(36, 255, 255, 255)) }
         setPadding((2.25f * u).toInt(), (3f * u).toInt(), (2.25f * u).toInt(), (2.5f * u).toInt())
         elevation = 1.5f * u
     }
