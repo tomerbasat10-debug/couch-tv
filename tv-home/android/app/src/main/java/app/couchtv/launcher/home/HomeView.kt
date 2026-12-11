@@ -105,7 +105,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         this.alpha = alpha
         maxLines = 1
         includeFontPadding = false
-        setShadowLayer(0.75f * u, 0f, 0.125f * u, Color.argb(90, 0, 0, 0))
+        setShadowLayer(0.875f * u, 0f, 0.125f * u, Color.argb(140, 0, 0, 0))   // V3: readable on a bright sky
+    }
+    /** A soft shade behind the top bar and the corner clock, so they stay readable on a bright sky (V3). */
+    internal val topShade = View(a).apply {
+        background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(107, 0, 0, 0), Color.TRANSPARENT))
     }
     internal val cornerTime = cornerText(4.75f, 1f, clockFace(a)).apply { letterSpacing = -0.02f }
     internal val cornerDate = cornerText(1.5f, 0.92f, Typeface.create("sans-serif-medium", Typeface.NORMAL))
@@ -140,6 +145,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         addView(background, full())
         addView(cards.glowView, full())
         addView(topShelf, full())
+        addView(topShade, LayoutParams(LayoutParams.MATCH_PARENT, (18.75f * u).toInt(), Gravity.TOP))
         addView(date, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         addView(clock, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
         corner.addView(cornerTime)
@@ -358,7 +364,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     }
 
     /** What the screensaver hides. Only faded (alpha), never hidden, so the focus stays where it was. */
-    private fun chrome(): List<View> = listOf(topBar, cards, shelf, dock, topShelf, corner, cards.glowView)
+    private fun chrome(): List<View> = listOf(topBar, cards, shelf, dock, topShelf, corner, cards.glowView, topShade)
 
     // ---------------- drawing ----------------
 

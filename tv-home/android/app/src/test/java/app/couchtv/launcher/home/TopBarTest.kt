@@ -113,4 +113,58 @@ class TopBarTest {
         lay(b)
         assertTrue(b.width == 1920 && b.height == 1080)
     }
+
+    private fun xIn(bar: View, v: View): Int {
+        var x = 0; var cur: View? = v
+        while (cur != null && cur !== bar) { x += cur.left; cur = cur.parent as? View }
+        return x
+    }
+
+    private fun byDescription(bar: View, text: String): View {
+        val out = ArrayList<View>()
+        bar.findViewsWithText(out, text, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        return out.first()
+    }
+
+    /** V1 (walkthrough 11 Dec, Tomer picked "A"): the who-is-watching circle sat on the corner clock; it now sits on the right, before the quick buttons. */
+    @Test fun whoSitsOnTheRightBeforeTheQuickButtons() {
+        val b = bar()
+        b.bind(listOf("Ann", "Tomer", "Kids"), "Ann", listOf(Quick.SLEEP), null, null, false)
+        lay(b)
+        val head = byDescription(b, ctx.getString(app.couchtv.launcher.R.string.top_who))
+        val sleep = byDescription(b, ctx.getString(app.couchtv.launcher.R.string.q_sleep))
+        assertTrue("the circle is on the right half (x=${xIn(b, head)})", xIn(b, head) > 960)
+        assertTrue("the circle comes before the sleep button", xIn(b, head) + head.width <= xIn(b, sleep))
+    }
+
+    @Test fun twoPeopleSwitchAlsoOnTheRight() {
+        val b = bar()
+        b.bind(listOf("Ann", "Tomer"), "Ann", listOf(Quick.SLEEP), null, null, false)
+        lay(b)
+        val out = ArrayList<View>(); b.findViewsWithText(out, "Ann", View.FIND_VIEWS_WITH_TEXT)
+        assertTrue(xIn(b, out.first()) > 960)
+    }
+
+    /** The head's list opens under it, on the right. */
+    @Test fun whoListOpensOnTheRight() {
+        val b = bar()
+        b.bind(listOf("Ann", "Tomer", "Kids"), "Ann", listOf(Quick.SLEEP), null, null, false)
+        b.requestFocus()
+        lay(b)
+        press(b, KeyEvent.KEYCODE_DPAD_CENTER)
+        lay(b)
+        assertTrue(b.listOpen)
+        val out = ArrayList<View>(); b.findViewsWithText(out, "Tomer", View.FIND_VIEWS_WITH_TEXT)
+        assertTrue("the list is on the right", xIn(b, out.first()) > 960)
+    }
+
+    /** V3: the weather stays readable on a bright sky. */
+    @Test fun weatherTextHasAShadow() {
+        val b = bar()
+        b.bind(emptyList(), null, emptyList(), Now(19, 0, System.currentTimeMillis()), Place(32.0, 34.8, "Tel Aviv", "Asia/Jerusalem"), false)
+        lay(b)
+        val out = ArrayList<View>(); b.findViewsWithText(out, "Tel Aviv", View.FIND_VIEWS_WITH_TEXT)
+        val t = out.first() as android.widget.TextView
+        assertTrue("shadow radius ${t.shadowRadius}", t.shadowRadius > 0f)
+    }
 }

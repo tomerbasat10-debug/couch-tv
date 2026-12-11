@@ -51,6 +51,7 @@ class TopBarView(
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
+        setShadowLayer(0.875f * u, 0f, 0.125f * u, Color.argb(140, 0, 0, 0))   // readable on a bright sky (V3)
     }
     private val quickRow = LinearLayout(c).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -97,14 +98,16 @@ class TopBarView(
         clipToPadding = false
         isFocusable = true
         isFocusableInTouchMode = true
-        addView(left, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         right.addView(weatherBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (2f * u).toInt() })
         weatherBox.addView(weatherIcon, LinearLayout.LayoutParams((2.25f * u).toInt(), (2.25f * u).toInt()).apply { marginEnd = (0.625f * u).toInt() })
         weatherBox.addView(weatherText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        // who is watching sits on the right, before the quick buttons: on the left it covered the corner clock (V1,
+        // walkthrough 11 Dec; Tomer chose this place from mock-ups)
+        right.addView(left, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (0.75f * u).toInt() })
         right.addView(quickRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         addView(right, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         addView(dot, LayoutParams((1f * u).toInt(), (1f * u).toInt(), Gravity.TOP or Gravity.END))
-        addView(pop, LayoutParams((24f * u).toInt(), LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = (6.5f * u).toInt() })
+        addView(pop, LayoutParams((24f * u).toInt(), LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = (6.5f * u).toInt() })
     }
 
     /** Where HomeView puts the bar: across the top, at the web's safe margins. */
