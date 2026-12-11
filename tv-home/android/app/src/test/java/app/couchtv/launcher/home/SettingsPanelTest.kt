@@ -131,6 +131,22 @@ class SettingsPanelTest {
         assertEquals(labelLeft("en"), labelLeft("ar"), 1f)
     }
 
+    /** QA 11 Dec: "Open Couch TV when the TV comes on" was cut to "...the TV come…". Long labels wrap to a second line. */
+    @Test fun longLabelsAreNotCut() {
+        val p = panel()
+        repeat(7) { press(p, KeyEvent.KEYCODE_DPAD_DOWN) }
+        press(p, KeyEvent.KEYCODE_DPAD_CENTER)   // This TV
+        lay(p)
+        val row = p.rowView("wake") as android.view.ViewGroup
+        val label = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<android.widget.TextView>().first()
+        val l = label.layout
+        assertEquals("nothing cut", 0, (0 until l.lineCount).sumOf { l.getEllipsisCount(it) })
+        // Robolectric measures text narrower than the TV's fonts, so the cut itself does not show here: the label must
+        // be allowed a second line
+        assertTrue("maxLines ${label.maxLines}", label.maxLines >= 2)
+        assertTrue("the whole label is in the row", label.height <= row.height)
+    }
+
     @Test fun focusedRowStaysOnScreen() {
         val p = panel()
         press(p, KeyEvent.KEYCODE_DPAD_UP)   // already at the top: nothing breaks

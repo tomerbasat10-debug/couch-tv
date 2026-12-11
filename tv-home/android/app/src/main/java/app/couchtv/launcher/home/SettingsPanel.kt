@@ -42,7 +42,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     }
     internal val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = glass(u, 2.75f * u, Color.argb(209, 28, 28, 34)).apply { setStroke(1, Color.argb(36, 255, 255, 255)) }
+        background = glass(u, 2.75f * u, Color.argb(235, 28, 28, 34))   // 92%: with no blur, the Dock showed through at 82%.apply { setStroke(1, Color.argb(36, 255, 255, 255)) }
         setPadding((2.25f * u).toInt(), (3f * u).toInt(), (2.25f * u).toInt(), (2.5f * u).toInt())
         elevation = 1.5f * u
     }
@@ -212,7 +212,8 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
             text = r.label
             setTextSize(TypedValue.COMPLEX_UNIT_PX, (if (r.kind == Kind.INFO && r.value.isEmpty()) 1.5f else 1.875f) * u)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            maxLines = if (r.kind == Kind.INFO) 2 else 1
+            maxLines = 2   // a long label ("Open Couch TV when the TV comes on") wraps instead of being cut
+            setLineSpacing(0f, 0.92f)
             ellipsize = TextUtils.TruncateAt.END
             // absolute side, so "עברית" in an English list lines up with the rest (the text's own direction would
             // push it to the far edge)
