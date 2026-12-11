@@ -1961,10 +1961,12 @@ class MainActivity : Activity() {
      */
     private fun openAndroidSettingsNow(): Boolean {
         val tv = "com.android.tv.settings"
+        // the TV's own Settings app before the generic action: on the yes box ACTION_SETTINGS resolves but does not open
         val tries = listOfNotNull(
-            tvSettingsIntent(),
+            FireWatch.amazonSettings(packageManager),
             Intent().setClassName(tv, "$tv.MainSettings"),
             packageManager.getLeanbackLaunchIntentForPackage(tv),
+            Intent(Settings.ACTION_SETTINGS),
             packageManager.getLaunchIntentForPackage(tv),
         )
         val i = tries.firstOrNull { packageManager.resolveActivity(it, 0) != null } ?: return false

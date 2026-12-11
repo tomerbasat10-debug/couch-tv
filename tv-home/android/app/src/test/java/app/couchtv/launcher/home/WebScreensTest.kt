@@ -186,6 +186,26 @@ class WebScreensTest {
         c.pause().stop().destroy()
     }
 
+    /** B6: on the yes box ACTION_SETTINGS resolves but does not open; the TV's own Settings app is tried first. */
+    @Test fun androidSettingsPrefersTheTvSettingsApp() {
+        val c = start()
+        val a = c.get()
+        val tv = ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings")
+        shadowOf(a.packageManager).addActivityIfNotPresent(tv)
+        shadowOf(a.packageManager).addIntentFilterForActivity(tv, android.content.IntentFilter(Intent.ACTION_MAIN))
+        // as on the box: something answers the generic Settings action too
+        val generic = ComponentName("com.android.settings", "com.android.settings.Settings")
+        shadowOf(a.packageManager).addActivityIfNotPresent(generic)
+        shadowOf(a.packageManager).addIntentFilterForActivity(generic, android.content.IntentFilter(android.provider.Settings.ACTION_SETTINGS).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        while (shadowOf(a).nextStartedActivity != null) { }
+        assertTrue(a.settingsEnv.openAndroidSettings())
+        main.idle()
+        val started = shadowOf(a).nextStartedActivity
+        assertNotNull(started)
+        assertEquals(tv, started.component)
+        c.pause().stop().destroy()
+    }
+
     @Test fun homeIntentClosesWeb() {
         val c = start()
         val a = c.get()
