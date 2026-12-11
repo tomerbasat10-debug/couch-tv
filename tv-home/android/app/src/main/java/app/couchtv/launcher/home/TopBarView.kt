@@ -63,7 +63,8 @@ class TopBarView(
     private val pop = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
-        background = glass(u, 2f * u, Color.argb(158, 28, 24, 30))
+        // the settings card's dark glass: at 158 the date behind showed through the names (V2, walkthrough 11 Dec)
+        background = glass(u, 2f * u, Color.argb(209, 28, 28, 34))
         val p = (0.625f * u).toInt()
         setPadding(p, p, p, p)
         visibility = View.GONE

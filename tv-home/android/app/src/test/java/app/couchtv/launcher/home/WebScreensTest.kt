@@ -151,6 +151,41 @@ class WebScreensTest {
         return null
     }
 
+    /** Native settings (spec 2026-12-11): the gear and the remote's Settings key open the panel, with no WebView. */
+    @Test fun gearOpensNativeSettings() {
+        val c = start()
+        val a = c.get()
+        val home = a.homeView!!
+        home.dock.requestFocus()
+        val gear = generateSequence { }.take(20).firstOrNull {
+            if (home.dock.focusedKey == DockView.SETTINGS) true
+            else { home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)); false }
+        }
+        assertNotNull("the gear tile is reachable", gear)
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+        main.idle()
+        assertTrue("the gear opens the native settings", home.settingsPanel.isShowing)
+        assertFalse(a.webScreens?.isOpen == true)
+        assertNull("no WebView for the settings", findWeb(a.window.decorView))
+        // Back from the root closes it and the Dock has the keys again
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+        home.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        assertFalse(home.settingsPanel.isShowing)
+        assertTrue(home.dock.hasFocus())
+        // the remote's Settings key
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_SETTINGS))
+        a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_SETTINGS))
+        main.idle()
+        assertTrue("the Settings key opens it too", home.settingsPanel.isShowing)
+        // Home closes it
+        c.newIntent(homeIntent())
+        main.idle()
+        assertFalse("Home closes the settings", home.settingsPanel.isShowing)
+        assertNull(findWeb(a.window.decorView))
+        c.pause().stop().destroy()
+    }
+
     @Test fun homeIntentClosesWeb() {
         val c = start()
         val a = c.get()

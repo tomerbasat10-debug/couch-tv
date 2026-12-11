@@ -274,7 +274,7 @@ class MainActivity : Activity() {
         // The remote's gear button, caught by KeyWatch: open the gear menu (a moment's wait in case
         // we were just brought forward from another app and the page is still settling).
         if (intent.getBooleanExtra("gear", false)) {
-            if (homeView != null && webScreens?.isOpen != true) main.postDelayed({ openWebScreen("settings") }, 250)
+            if (homeView != null && webScreens?.isOpen != true) main.postDelayed({ homeView?.openSettings() }, 250)
             else main.postDelayed({ js("window.tv && tv.settingsKey && tv.settingsKey()") }, 250)
             return
         }
@@ -506,7 +506,7 @@ class MainActivity : Activity() {
         if (event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
             // the native home with no web screen open: Home settings, as a web screen
             if (homeView != null && webScreens?.isOpen != true) {
-                if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) openWebScreen("settings")
+                if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) homeView?.openSettings()
                 return true
             }
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0 && pageReady) js("window.tv && tv.settingsKey && tv.settingsKey()")
@@ -1938,6 +1938,38 @@ class MainActivity : Activity() {
 
     /** The TV's apps with their labels. Cached: reading labels for 30 apps is slow on this TV. */
     private fun tvApps(): List<ResolveInfo> = appList().map { it.first }
+
+    /** What the native settings (home.SettingsPanel) do outside the stored settings. */
+    internal val settingsEnv: app.couchtv.launcher.home.SettingsEnv = object : app.couchtv.launcher.home.SettingsEnv {
+        override fun apps(): List<Pair<String, String>> = runCatching {
+            tvApps().map { it.activityInfo.packageName to (it.loadLabel(packageManager)?.toString() ?: it.activityInfo.packageName) }
+        }.getOrDefault(emptyList())
+        override fun wakeOn(): Boolean = WakeReturn.enabled(this@MainActivity)
+        override fun setWakeOn(on: Boolean) = WakeReturn.setEnabled(this@MainActivity, on)
+        override fun updateState(): String = Updater.state(this@MainActivity)
+        override fun checkUpdates() = Updater.check(this@MainActivity, true)
+        override fun setUpdatesAuto(on: Boolean) = Updater.setAuto(this@MainActivity, on)
+        override fun openWeb(screen: String) { homeView?.settingsPanel?.close(); openWebScreen(screen) }
+        override fun openAndroidSettings(): Boolean = openAndroidSettingsNow()
+        override fun version(): String = BuildConfig.VERSION_NAME
+        override fun changed() { homeView?.refresh() }
+    }
+
+    /**
+     * The TV's own Settings, from the native settings. The first of these the TV can open (B6: the gear's "TV settings"
+     * did not open on the yes box, so it no longer relies on ACTION_SETTINGS alone).
+     */
+    private fun openAndroidSettingsNow(): Boolean {
+        val tv = "com.android.tv.settings"
+        val tries = listOfNotNull(
+            tvSettingsIntent(),
+            Intent().setClassName(tv, "$tv.MainSettings"),
+            packageManager.getLeanbackLaunchIntentForPackage(tv),
+            packageManager.getLaunchIntentForPackage(tv),
+        )
+        val i = tries.firstOrNull { packageManager.resolveActivity(it, 0) != null } ?: return false
+        return startSettings(i)
+    }
 
     private fun appList(): List<Pair<ResolveInfo, String>> = HomeData.appList(this)
 

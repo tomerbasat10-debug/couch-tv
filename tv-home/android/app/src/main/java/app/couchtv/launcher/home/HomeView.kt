@@ -121,6 +121,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     val shelf = ShelfRowView(a, onOpen = { id -> a.openWatchNextItem(id) }, onDismiss = { id -> dismiss(id) })
     val dock: DockView = DockView(a, onOpen = { p -> a.launchPackage(p) }, onFocus = { p -> dockFocus(p) }, onMenu = { })
     internal val sleep = SleepMenu(a, u) { m -> a.setNativeSleepTimer(m) }
+    /** The gear's native settings (spec 2026-12-11): every key while it shows; the home behind redraws on each change. */
+    internal val settingsPanel = SettingsPanel(a, u) { SettingsModel(a, a.settingsEnv) }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -160,10 +162,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         addView(sleep, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
             topMargin = (8.5f * u).toInt(); marginEnd = (4f * u).toInt()
         })
+        addView(settingsPanel, full())
+        settingsPanel.onClosed = { dock.requestFocus(); armIdle() }
         val dm = a.resources.displayMetrics
         place(dm.heightPixels)
         dock.cache = cache
-        dock.onSettings = { a.openWebScreen("settings") }
+        dock.onSettings = { openSettings() }
         // More apps covers the area above the Dock: the widgets there fade out under it, like the screensaver's
         // chrome (alpha only, so each keeps its own visibility rules), and come back when it closes (B2).
         dock.onMore = { open ->
@@ -208,6 +212,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         main.removeCallbacks(tick)
         background.pause()
         sleep.hide()
+        settingsPanel.close()
         screenOff = false
         runCatching { topShelf.rest(null, shows) }
     }
@@ -260,6 +265,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         main.removeCallbacks(idle)
         leaveSaver(animate = false)
         sleep.hide()
+        settingsPanel.close()
         runCatching { topShelf.rest(null, shows) }
         background.pause()
     }
@@ -275,10 +281,20 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         z.requestFocus()
     }
 
-    /** The Home key: More apps and the menus close, and the first Dock tile has the focus. */
+    /** The gear (Dock tile, remote key): the native settings over the home. */
+    fun openSettings() {
+        if (!alive()) return
+        leaveSaver(animate = false)
+        sleep.hide()
+        main.removeCallbacks(idle)
+        settingsPanel.open()
+    }
+
+    /** The Home key: More apps, the settings and the menus close, and the first Dock tile has the focus. */
     fun home() {
         leaveSaver(animate = true)
         sleep.hide()
+        settingsPanel.close()
         dock.requestFocus()
         dock.focusFirst()
         runCatching { topShelf.rest(dock.focusedKey, shows) }
@@ -301,7 +317,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     /** No key for [SAVER_MS]: the screensaver, unless a menu, the grid or a move is in the way (then wait again). */
     internal fun idleNow() {
         if (!alive() || !resumed || covered || saver) return
-        val busy = screenOff || sleep.isShowing || focusedChild is AppGridView || dock.menuShowing || dock.lifting != null
+        val busy = screenOff || sleep.isShowing || settingsPanel.isShowing || focusedChild is AppGridView || dock.menuShowing || dock.lifting != null
         if (busy) { armIdle(); return }
         enterSaver()
     }
@@ -531,6 +547,7 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
             return true
         }
         if (sleep.isShowing) return sleep.handle(e)
+        if (settingsPanel.isShowing) return settingsPanel.handle(e)
         zoneOf(focusedChild)?.let { lastZone = it }
         // More apps (over everything) has every key; it closes itself on Back
         if (focusedChild is AppGridView) return super.dispatchKeyEvent(e) || true
