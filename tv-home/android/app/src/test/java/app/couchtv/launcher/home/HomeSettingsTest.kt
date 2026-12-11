@@ -148,4 +148,44 @@ class HomeSettingsTest {
         HomeSettings.setWho(ctx, "Ann")
         assertEquals("Ann", HomeSettings.who(ctx))
     }
+
+    // ---- write (native settings, 11 Dec): the web's own record, {"s": ..., "updated": ms, "pending": true} ----
+
+    private fun record(): org.json.JSONObject =
+        org.json.JSONObject(ctx.getSharedPreferences("page", Context.MODE_PRIVATE).getString("tvhome.settings", null)!!)
+
+    @Test fun writeKeepsOtherKeys() {
+        st("""{"look":"night","photos":[1]}""")
+        HomeSettings.write(ctx, "clock", "24h")
+        val r = record(); val s = r.getJSONObject("s")
+        assertEquals("night", s.getString("look"))
+        assertEquals(1, s.getJSONArray("photos").length())
+        assertEquals("24h", s.getString("clock"))
+        assertTrue(r.getBoolean("pending"))
+        assertTrue(r.getLong("updated") > 1)
+        assertTrue(HomeSettings.read(ctx).clock24)
+    }
+
+    @Test fun writeOnGarbage() {
+        page("tvhome.settings", "not json")
+        HomeSettings.write(ctx, "shabbat", true)
+        assertTrue(HomeSettings.read(ctx).shabbat)
+    }
+
+    @Test fun writeWithNoRecordAtAll() {
+        HomeSettings.write(ctx, "wx_unit", "f")
+        assertTrue(HomeSettings.read(ctx).fahrenheit)
+    }
+
+    @Test fun writeNullRemoves() {
+        st("""{"background":"silk"}""")
+        HomeSettings.write(ctx, "background", null)
+        assertEquals(Background.AERIALS, HomeSettings.read(ctx).background)
+        assertFalse(record().getJSONObject("s").has("background"))
+    }
+
+    @Test fun writeList() {
+        HomeSettings.write(ctx, "quick", listOf("sleep", "input"))
+        assertEquals(listOf(Quick.SLEEP, Quick.INPUTS), HomeSettings.read(ctx).quick)
+    }
 }

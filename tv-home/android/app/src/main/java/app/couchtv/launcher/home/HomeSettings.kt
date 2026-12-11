@@ -165,6 +165,24 @@ data class HomeSettings(
             }.toSet()
         }.getOrDefault(emptySet())
 
+        /**
+         * Sets [key] of the web's settings (tvhome.settings's "s") to [value]: a String, Boolean or List<String>, or null
+         * to remove it. Every other key is kept; the record is the web's keepSettings(true) one, so the bridge picks it up.
+         */
+        fun write(c: Context, key: String, value: Any?) {
+            runCatching {
+                val rec = runCatching { JSONObject(pageRaw(c, "tvhome.settings") ?: "") }.getOrNull() ?: JSONObject()
+                val s = rec.optJSONObject("s") ?: JSONObject()
+                when (value) {
+                    null -> s.remove(key)
+                    is List<*> -> s.put(key, JSONArray(value))
+                    else -> s.put(key, value)
+                }
+                rec.put("s", s).put("updated", System.currentTimeMillis()).put("pending", true)
+                c.getSharedPreferences(PAGE, Context.MODE_PRIVATE).edit().putString("tvhome.settings", rec.toString()).apply()
+            }
+        }
+
         /** Who is watching: tvhome.who is a plain name (the web keeps the same plain string in localStorage). */
         fun who(c: Context): String? = pageRaw(c, "tvhome.who")?.takeIf { it.isNotEmpty() }
 
