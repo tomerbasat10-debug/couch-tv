@@ -116,6 +116,21 @@ class SettingsPanelTest {
         assertEquals("he", p.focusedId)
     }
 
+    /** QA 11 Dec: in an English panel, "עברית" and "العربية" were pushed to the right edge of their rows. */
+    @Test fun rightToLeftNamesLineUpWithTheOthers() {
+        val p = panel()
+        repeat(6) { press(p, KeyEvent.KEYCODE_DPAD_DOWN) }
+        press(p, KeyEvent.KEYCODE_DPAD_CENTER)
+        lay(p)
+        fun labelLeft(id: String): Float {
+            val row = p.rowView(id) as android.view.ViewGroup
+            val label = (0 until row.childCount).map { row.getChildAt(it) }.filterIsInstance<android.widget.TextView>().first()
+            return label.left + label.layout.getLineLeft(0)
+        }
+        assertEquals(labelLeft("en"), labelLeft("he"), 1f)
+        assertEquals(labelLeft("en"), labelLeft("ar"), 1f)
+    }
+
     @Test fun focusedRowStaysOnScreen() {
         val p = panel()
         press(p, KeyEvent.KEYCODE_DPAD_UP)   // already at the top: nothing breaks

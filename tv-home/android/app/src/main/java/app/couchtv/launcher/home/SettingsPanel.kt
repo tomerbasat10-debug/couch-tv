@@ -88,6 +88,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     internal val title: String get() = titleView.text.toString()
     internal val rowIds: List<String> get() = rows.map { it.id }
     internal val focusedId: String get() = rows.getOrNull(index)?.id ?: ""
+    internal fun rowView(id: String): View? = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { list.getChildAt(it) }
 
     fun open() {
         stack.clear()
@@ -178,7 +179,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         }
         hint.text = text.getString(R.string.set_hint)
         list.removeAllViews()
-        rows.forEachIndexed { i, r -> list.addView(rowView(r, root = here.topic == null && here.sub == null), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (5.25f * u).toInt()).apply { if (i > 0) topMargin = (0.375f * u).toInt() }) }
+        rows.forEachIndexed { i, r -> list.addView(rowView(r, root = here.topic == null && here.sub == null, rtl = rtl), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (5.25f * u).toInt()).apply { if (i > 0) topMargin = (0.375f * u).toInt() }) }
         paint()
         if (slide != 0) {
             list.animate().cancel()
@@ -192,7 +193,7 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
 
     private class Holder(val label: TextView, val value: TextView, val tails: List<ImageView>)
 
-    private fun rowView(r: Row, root: Boolean): View {
+    private fun rowView(r: Row, root: Boolean, rtl: Boolean): View {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -213,7 +214,9 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = if (r.kind == Kind.INFO) 2 else 1
             ellipsize = TextUtils.TruncateAt.END
-            textDirection = View.TEXT_DIRECTION_LOCALE
+            // absolute side, so "עברית" in an English list lines up with the rest (the text's own direction would
+            // push it to the far edge)
+            gravity = (if (rtl) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
         }
         box.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val value = TextView(context).apply {
