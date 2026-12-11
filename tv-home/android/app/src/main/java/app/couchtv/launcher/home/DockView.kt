@@ -297,6 +297,8 @@ class DockView(
     val menuShowing: Boolean get() = menu.isShowing
     internal val menuView: AppMenu get() = menu
     internal val dockPackages: List<String> get() = all.take(line).map { it.pkg }
+    /** A tile is drawn focused (only while the Dock has the focus: B4). */
+    internal val showsFocus: Boolean get() = tiles.any { it.focused }
 
     init {
         clipChildren = false
@@ -356,7 +358,13 @@ class DockView(
     }
 
     private fun paint(animate: Boolean) {
-        tiles.forEachIndexed { i, t -> t.setFocusLook(i == focusIndex && grid == null, t.key == lifting && i == focusIndex, animate) }
+        val on = grid == null && hasFocus()
+        tiles.forEachIndexed { i, t -> t.setFocusLook(on && i == focusIndex, on && t.key == lifting && i == focusIndex, animate) }
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        paint(true)
     }
 
     private fun focusTo(i: Int, dx: Int) {

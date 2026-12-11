@@ -181,4 +181,18 @@ class DockFocusTest {
         d.bind(apps)
         assertEquals(listOf("a.one", "b.two", "c.three"), d.dockPackages)
     }
+
+    /** B4 (walkthrough 11 Dec): the Dock kept its focus ring while the top bar had the focus. */
+    @Test fun focusLookGoesWithFocus() {
+        val act = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val d = dock()
+        val other = android.view.View(act).apply { isFocusable = true; isFocusableInTouchMode = true }
+        act.setContentView(FrameLayout(act).apply { addView(other); addView(d) })
+        d.requestFocus()
+        assertTrue("the Dock shows its focus while it has it", d.showsFocus)
+        other.requestFocus()
+        assertFalse("no tile looks focused once the focus left", d.showsFocus)
+        d.requestFocus()
+        assertTrue(d.showsFocus)
+    }
 }
