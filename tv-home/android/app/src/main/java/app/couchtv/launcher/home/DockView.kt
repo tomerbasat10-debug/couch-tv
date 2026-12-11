@@ -423,10 +423,14 @@ class DockView(
         menu.show()
         val m = menu.wantedWidth()
         val left = (t.left + panel.left + t.width / 2 - m / 2).coerceIn(0, maxOf(0, width - m))
+        // Anchored to the Dock's bottom, 2.25rem above the tiles: the Dock grows taller while the menu shows, so a
+        // position worked out from the layout before it showed left a gap of ~11rem (B3).
         val lp = menu.layoutParams as LayoutParams
+        lp.gravity = Gravity.BOTTOM or Gravity.START
         lp.leftMargin = left
+        lp.bottomMargin = panel.height + (2.25f * u).toInt()
         menu.layoutParams = lp
-        menu.translationY = panel.top - menu.wantedHeight() - 2.25f * u
+        menu.translationY = 0f
     }
 
     private fun menuPicked(act: Act) {

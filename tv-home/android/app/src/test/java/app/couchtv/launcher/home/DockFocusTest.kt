@@ -195,4 +195,34 @@ class DockFocusTest {
         d.requestFocus()
         assertTrue(d.showsFocus)
     }
+
+    /** B3 (walkthrough 11 Dec): the app menu floated ~180px above the Dock instead of sitting on the tile. */
+    @Test fun menuSitsOnTheTile() {
+        val act = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val d = dock()
+        val root = FrameLayout(act).apply { addView(d, d.placement()) }
+        act.setContentView(root)
+        fun lay() {
+            root.measure(android.view.View.MeasureSpec.makeMeasureSpec(1920, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 1920, 1080)
+        }
+        lay()
+        d.requestFocus()
+        press(d, KeyEvent.KEYCODE_DPAD_RIGHT)
+        hold(d)
+        lay()
+        val u = d.u
+        val panel = d.getChildAt(0) as android.view.ViewGroup
+        val tile = panel.getChildAt(1)
+        val m = d.menuView
+        assertTrue(m.isShowing)
+        val menuBottom = d.top + m.top + m.translationY + m.height
+        val panelTop = d.top + panel.top
+        val gap = panelTop - menuBottom
+        assertTrue("gap above the Dock is ${gap}px, want 2.0u..2.5u (${2f * u}..${2.5f * u})", gap in (2f * u)..(2.5f * u))
+        val menuCentre = d.left + m.left + m.translationX + m.width / 2f
+        val tileCentre = d.left + panel.left + tile.left + tile.width / 2f
+        assertTrue("menu centre $menuCentre vs tile centre $tileCentre", kotlin.math.abs(menuCentre - tileCentre) <= 1f)
+    }
 }
