@@ -133,9 +133,10 @@ def legacy_css(folder):
 
 
 def couch_version():
-    """couch-tv's version (the TV home's versionName), also the Samsung app's version."""
+    """couch-tv's version (the TV home's versionName), also the Samsung app's version. A fork's four-part
+    versionName (0.13.33.2) gives its first three parts: a Tizen widget version is x.y.z."""
     with open(GRADLE) as f:
-        m = re.search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)"', f.read())
+        m = re.search(r'versionName\s*=\s*"(\d+\.\d+\.\d+)(?:\.\d+)?"', f.read())
     if not m:
         raise SystemExit("no versionName in tv-home/android/app/build.gradle.kts; update samsung/build.py")
     return m.group(1)
