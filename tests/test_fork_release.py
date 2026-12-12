@@ -143,6 +143,11 @@ class PrivateScan(unittest.TestCase):
     def test_denylist_words_match_case_insensitively(self):
         self.assertEqual([r for r, _ in fr.scan_private("+place: tel aviv\n", ["Tel Aviv"])], ["denylist"])
 
+    def test_pushed_log_skips_only_the_scanners_own_samples(self):
+        args = fr.pushed_log_args()
+        self.assertIn("v0.13.33..HEAD", args)
+        self.assertEqual(args[-2:], ["--", ":(exclude)tests/test_fork_release.py"])
+
     def test_run_reads_utf8_output(self):
         """git log prints UTF-8 (Hebrew docs); Windows' default code page garbled or crashed on it."""
         out = fr.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write('שבת'.encode('utf-8'))"], capture=True)

@@ -245,9 +245,19 @@ def scan_private(text: str, deny: list[str]) -> list[tuple[str, str]]:
     return hits
 
 
+SCANNER_SAMPLES = "tests/test_fork_release.py"
+
+
+def pushed_log_args() -> list[str]:
+    """git log over our commits (diffs, messages, authors), minus this scanner's own test file, which holds
+    made-up private-looking samples on purpose."""
+    return ["git", "log", "-p", "--format=Author: %ae%nCommitter: %ce%n%B", f"{UPSTREAM_BASE}..HEAD",
+            "--", f":(exclude){SCANNER_SAMPLES}"]
+
+
 def check_pushed_history() -> None:
     """Stops when anything private is in our commits (UPSTREAM_BASE..HEAD: diffs, messages, authors)."""
-    text = run(["git", "log", "-p", "--format=Author: %ae%nCommitter: %ce%n%B", f"{UPSTREAM_BASE}..HEAD"], capture=True)
+    text = run(pushed_log_args(), capture=True)
     deny = DENYLIST.read_text(encoding="utf-8").splitlines() if DENYLIST.is_file() else []
     hits = scan_private(text, deny)
     if hits:
