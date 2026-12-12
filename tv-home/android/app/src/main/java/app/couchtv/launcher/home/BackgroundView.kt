@@ -91,6 +91,8 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         if (silk) {
             player.release()
             surface.visibility = View.GONE
+            // release() reports nothing: without this the last aerial's place stayed under the date until a restart
+            if (changed) runCatching { onAerial?.invoke(null) }
         } else {
             surface.visibility = View.VISIBLE
             if (!paused) player.start()

@@ -45,6 +45,17 @@ class BackgroundViewTest {
         assertNotNull(bg.still.drawable)
     }
 
+    /** Switching to Silk while an aerial played left its place name ("Hong Kong") under the date until a restart. */
+    @Test fun switchingToSilkClearsTheAerialsPlace() {
+        val bg = BackgroundView(ctx)
+        val places = mutableListOf<String?>()
+        bg.onAerial = { places.add(it) }
+        bg.show(HomeSettings.DEFAULT)
+        places.add("Hong Kong")   // what the corner shows while an aerial plays (the player reports it on its first frame)
+        bg.show(HomeSettings.DEFAULT.copy(background = Background.SILK))
+        assertEquals("silk shows no aerial, so no place", null, places.last())
+    }
+
     @Test fun resumeShowsLastFrameOrSilkWithoutNetwork() {
         val bg = BackgroundView(ctx)
         bg.show(HomeSettings.DEFAULT)   // aerials, offline, no cache
