@@ -130,7 +130,8 @@ def check_tag_free(tag: str, local_tags: list[str], remote_tags: list[str]) -> N
 
 def run(cmd: list[str], cwd: Path = ROOT, capture: bool = False) -> str:
     print("+", " ".join(cmd), flush=True)
-    r = subprocess.run(cmd, cwd=cwd, text=True, capture_output=capture)
+    # UTF-8, not the Windows code page: git log carries Hebrew docs (cp1255 garbled or crashed on them)
+    r = subprocess.run(cmd, cwd=cwd, text=True, encoding="utf-8", errors="replace", capture_output=capture)
     if r.returncode != 0:
         raise SystemExit(f"failed ({r.returncode}): {' '.join(cmd)}\n{(r.stderr or '')[-2000:] if capture else ''}")
     return r.stdout if capture else ""

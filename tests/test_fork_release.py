@@ -7,6 +7,7 @@ Run: python tests/test_fork_release.py"""
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -141,6 +142,11 @@ class PrivateScan(unittest.TestCase):
 
     def test_denylist_words_match_case_insensitively(self):
         self.assertEqual([r for r, _ in fr.scan_private("+place: tel aviv\n", ["Tel Aviv"])], ["denylist"])
+
+    def test_run_reads_utf8_output(self):
+        """git log prints UTF-8 (Hebrew docs); Windows' default code page garbled or crashed on it."""
+        out = fr.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write('שבת'.encode('utf-8'))"], capture=True)
+        self.assertEqual(out, "שבת")
 
 
 if __name__ == "__main__":
