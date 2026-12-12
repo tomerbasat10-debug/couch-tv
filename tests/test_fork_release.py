@@ -79,5 +79,27 @@ class Bump(unittest.TestCase):
             fr.bump(GRADLE % (7, "1.0"))
 
 
+class ApkAndTag(unittest.TestCase):
+    def test_apk_config_must_be_example(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            apk, example = Path(d) / "a.apk", Path(d) / "example.json"
+            example.write_text('{"a": 1}', encoding="utf-8")
+            with zipfile.ZipFile(apk, "w") as z:
+                z.writestr("assets/www/tv/config.js", 'window.COUCH_CONFIG = {"a":1};')
+            fr.check_apk_config(apk, example)
+            with zipfile.ZipFile(apk, "w") as z:
+                z.writestr("assets/www/tv/config.js", 'window.COUCH_CONFIG = {"a":2};')
+            with self.assertRaises(SystemExit):
+                fr.check_apk_config(apk, example)
+
+    def test_refuses_existing_tag(self):
+        with self.assertRaises(SystemExit):
+            fr.check_tag_free("v0.13.33.2", ["v0.13.33.2"], [])
+        with self.assertRaises(SystemExit):
+            fr.check_tag_free("v0.13.33.2", [], ["v0.13.33.2"])
+        fr.check_tag_free("v0.13.33.2", [], [])
+
+
 if __name__ == "__main__":
     unittest.main()
