@@ -1,0 +1,77 @@
+# The native home's Kotlin tests and the fork's release script tests, on every push and pull request
+# to the fork's native-home branch (build.yml runs only the on-TV app's tests). Tomer's fork,
+# docs/superpowers/plans/2026-12-12-foundation.md, Task 4.
+name: Home tests
+
+on:
+  push:
+    branches: [native-home]
+  pull_request:
+    branches: [native-home]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  home:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Android platform 34
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Robolectric jars cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('tv-home/android/**/*.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-home-${{ runner.os }}-${{ hashFiles('tv-home/android/**/*.kts', 'tv-home/android/gradle/**') }}
+          restore-keys: gradle-home-${{ runner.os }}-
+
+      - name: Maven Central and Robolectric mirror for this runner
+        # the same Google mirror build.yml uses (repo.maven.apache.org answers 429 to GitHub's runners)
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          printf '%s\n' \
+            'settingsEvaluated { s ->' \
+            '  def repos = s.dependencyResolutionManagement.repositories' \
+            '  def m = repos.maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }' \
+            '  repos.remove(m); repos.add(0, m)' \
+            '}' > "$HOME/.gradle/init.d/central-mirror.gradle"
+          printf '%s\n' \
+            'allprojects {' \
+            '  tasks.withType(Test).configureEach {' \
+            '    systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"' \
+            '  }' \
+            '}' > "$HOME/.gradle/init.d/robolectric-mirror.gradle"
+
+      - name: Release script tests
+        run: python tests/test_fork_release.py
+
+      - name: Native home unit tests
+        run: tv-home/android/gradlew -p tv-home/android --no-daemon testDebugUnitTest
+
+      - name: Unit test failures (only when the tests fail)
+        if: failure()
+        run: |
+          for f in tv-home/android/app/build/test-results/testDebugUnitTest/*.xml; do
+            [ -f "$f" ] && grep -q "<failure" "$f" && { echo "== $f"; grep -A12 "<failure" "$f" | head -60; }
+          done
+          true
