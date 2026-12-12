@@ -24,7 +24,7 @@ android {
         buildConfigField("String[]", "BRIDGES", "{" + urls.joinToString(", ") { "\"" + it + "\"" } + "}")
         // Whose GitHub releases Home settings, Updates offers: -PupdateRepo=owner/name for a fork
         // with releases of its own, -PupdateRepo= (empty) for none. Updater.kt checks the format.
-        val updateRepo = (project.findProperty("updateRepo") as String? ?: "Seagey/couch-tv").trim()
+        val updateRepo = (project.findProperty("updateRepo") as String? ?: "tomerbasat10-debug/couch-tv").trim()
         buildConfigField("String", "UPDATE_REPO", "\"" + updateRepo.filter { it.isLetterOrDigit() || it in "/._-" } + "\"")
         // Which releases it takes (ReleaseChannel.kt): "stable" for every build people download (never
         // a pre-release), "beta" only for a test build installed by hand: -PupdateChannel=beta.

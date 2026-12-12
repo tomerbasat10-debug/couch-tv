@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
  * installer. Same app and same key, so everything the app keeps (Home settings, people, photos,
  * the smart home section) stays.
  *
- * Which releases: BuildConfig.UPDATE_REPO (-PupdateRepo=owner/name at build time, Seagey/couch-tv
+ * Which releases: BuildConfig.UPDATE_REPO (-PupdateRepo=owner/name at build time, tomerbasat10-debug/couch-tv
  * by default). An empty value switches updates off for that build. Which of them: the channel,
  * BuildConfig.UPDATE_CHANNEL (ReleaseChannel.kt). Every build people download is "stable", which never
  * takes a pre-release or a beta tag; only a test build made with -PupdateChannel=beta looks at betas.

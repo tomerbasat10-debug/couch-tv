@@ -50,6 +50,12 @@ class CrashGuardExitTest {
         assertFalse(CrashGuard.standingAside(c))
     }
 
+    /** Memory kills throw nothing, so they never reach native_crashes: the native home stays on, not the web home. */
+    @Test fun killedForMemoryTwiceKeepsTheNativeHome() {
+        twoUnsettledStarts(ApplicationExitInfo.REASON_LOW_MEMORY)
+        assertFalse(CrashGuard.nativeFailed(c))
+    }
+
     @Test fun forceStoppedTwiceIsNotACrash() {
         twoUnsettledStarts(ApplicationExitInfo.REASON_USER_REQUESTED)
         assertFalse(CrashGuard.standingAside(c))

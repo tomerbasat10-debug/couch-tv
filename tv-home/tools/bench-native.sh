@@ -8,6 +8,7 @@
 # - warm return: open OTHER, then bring the home back the same way (LaunchState HOT).
 # - frames: 30 Dock moves, then dumpsys gfxinfo (janky frames and percentiles).
 # - memory: 60 s at rest on the home, then dumpsys meminfo (the app, and any WebView process it started).
+# - hidden: 60 s behind OTHER, then a BACKGROUND trim (am send-trim-memory), the return time and a screenshot.
 # Median of RUNS for the times. Run on the build you want to measure (release or benchmark).
 set -eu
 S=${SERIAL:?set SERIAL to the adb serial of the TV}
@@ -71,3 +72,20 @@ for k in "Java Heap" "Native Heap" "Code" "Graphics"; do echo "| - $k (KB) | $(e
 echo "| WebView objects alive | $(echo "$m" | awk '/WebViews:/ {print $NF; exit}') | |"
 sb=$(tvsh dumpsys meminfo | awk "/sandboxed_process/" | head -1 | sed "s/^ *//")
 echo "| WebView process PSS | ${sb:-none} | |"
+
+# Behind OTHER (onTrimMemory, HomeMemory.kt): PSS after 60 s hidden, again after Android's BACKGROUND trim, then the
+# return to the home (target 200 ms or less) and a screenshot to check the Dock icons and posters came back.
+tvsh monkey -p "$OTHER" -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 || tvsh monkey -p "$OTHER" 1 >/dev/null 2>&1
+sleep 60
+pss() { tvsh dumpsys meminfo $PKG | awk '/TOTAL PSS:/ {print $3; exit}'; }
+hid=$(pss)
+echo "| PSS after 60 s behind $OTHER (KB) | ${hid:-gone (killed)} | |"
+tvsh am send-trim-memory $PKG BACKGROUND >/dev/null 2>&1 || true
+sleep 3
+echo "| PSS after a BACKGROUND trim (KB) | $(pss) | |"
+r=$(start_ms); back=${r#* }
+verdict=$( [ "$back" != "-" ] && [ "$back" -le 200 ] 2>/dev/null && echo "ok, target 200" || echo "over the 200 target" )
+echo "| return to the home after the trim (ms) | $back ($verdict) | ${r%% *} |"
+sleep 3
+SHOT=${SHOT:-bench-after-trim.png}
+adb -s "$S" exec-out screencap -p > "$SHOT" 2>/dev/null && echo "| screenshot after the return (check the Dock icons and posters) | $SHOT | |"

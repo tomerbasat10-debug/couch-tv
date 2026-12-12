@@ -14,10 +14,8 @@ class App : Application() {
         }
         CrashGuard.install(this)
         TclPlaceholderInput.enableIfTcl(this)   // TCL only, issue #94
-        // Matter: the resolver with the IPv6 fallback and the Thread route check (before the first Matter call)
-        runCatching { dev.couchtv.ontv.matter.DiscoveryChipResolver.install(this) }
-        // Matter devices added before: start their live state (nothing loads if there are none)
-        runCatching { dev.couchtv.ontv.matter.Matter.init(this) }
+        // Matter: only with devices added before (their live state); otherwise on the smart home page's first ask
+        MatterBoot.atStart(this)
         WakeReturn.publishSwitchOn(this)   // the computer reads whether to open Couch TV at switch on
         WakeReturn.ensureReceiver(this)   // a wake is known even with the Home button watch off
         WatchRepair.schedule(this)   // puts the Home button watch back if the TV kills the app
