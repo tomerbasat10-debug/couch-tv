@@ -84,8 +84,42 @@ def check_apk_config(apk: Path, example: Path) -> None:
     start, end = js.find("{"), js.rfind("}")
     if start < 0 or end < start:
         raise SystemExit(f"{CONFIG_IN_APK} in {apk} holds no settings object")
-    if json.loads(js[start:end + 1]) != json.loads(example.read_text(encoding="utf-8")):
+    want = public_config(json.loads(example.read_text(encoding="utf-8")), from_example=True)
+    if json.loads(js[start:end + 1]) != want:
         raise SystemExit(f"{apk} does not carry config.example.json: it may hold your own settings. Not publishing.")
+
+
+def slug(name: str, fallback: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:32]
+    return s or fallback
+
+
+def public_config(c: dict, from_example: bool) -> dict:
+    """publicConfig in tv-home/android/app/build.gradle.kts, line for line: what the build puts in the APK's
+    config.js. If upstream changes that function, check_apk_config stops every release until this follows."""
+    people = []
+    for p in c.get("people") or []:
+        m = {"name": p} if isinstance(p, str) else p if isinstance(p, dict) else None
+        if m is None:
+            continue
+        name = str(m.get("name") or "").strip()
+        if not name or len(people) >= 12:
+            continue
+        item = {"id": m["id"] if isinstance(m.get("id"), str) else slug(name, "person"), "name": name}
+        if isinstance(m.get("colour"), str):
+            item["colour"] = m["colour"]
+        people.append(item)
+    tvs = [{"id": t.get("id"), "name": t.get("name"), "quick": t["quick"] if isinstance(t.get("quick"), list) else ["sleep"],
+            "picture_modes": []} for t in c.get("tvs") or []]
+    return {
+        "people": people,
+        "weather": None if from_example else c.get("weather"),
+        "home": c.get("home") or {},
+        "tvs": tvs,
+        "default_tv": c.get("default_tv") or (tvs[0]["id"] if tvs else None),
+        "ask": {"enabled": False},
+        "phone_remote": False,
+    }
 
 
 def check_tag_free(tag: str, local_tags: list[str], remote_tags: list[str]) -> None:
@@ -135,7 +169,8 @@ def build() -> None:
     text, name, code = bump(GRADLE_FILE.read_text(encoding="utf-8"))
     GRADLE_FILE.write_text(text, encoding="utf-8")
     run(["git", "add", "--", str(GRADLE_FILE)])
-    run(["git", "-c", "user.name=tomer", "-c", "user.email=246757361+tomerbasat10-debug@users.noreply.github.com", "commit", "-q", "-m",
+    who = run(["git", "log", "-1", "--format=%an%n%ae"], capture=True).splitlines()
+    run(["git", "-c", f"user.name={who[0]}", "-c", f"user.email={who[1]}", "commit", "-q", "-m",
          f"release {name}", "--", str(GRADLE_FILE)])
     run([gradlew(), "--no-daemon", "-q", "testDebugUnitTest"], cwd=ANDROID)
     run([gradlew(), "--no-daemon", "-q", "clean", "assembleRelease", f"-PconfigJson={EXAMPLE}", f"-PupdateRepo={FORK}"], cwd=ANDROID)

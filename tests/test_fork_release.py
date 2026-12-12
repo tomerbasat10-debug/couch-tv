@@ -80,18 +80,35 @@ class Bump(unittest.TestCase):
 
 
 class ApkAndTag(unittest.TestCase):
+    def write_apk(self, d, config: dict) -> Path:
+        import json, zipfile
+        apk = Path(d) / "a.apk"
+        with zipfile.ZipFile(apk, "w") as z:
+            z.writestr("assets/www/tv/config.js", "window.COUCH_CONFIG = " + json.dumps(config) + ";")
+        return apk
+
+    def test_public_config_matches_the_build(self):
+        """publicConfig in build.gradle.kts, as the APK built from config.example.json carries it."""
+        import json
+        pc = fr.public_config(json.loads((ROOT / "config.example.json").read_text(encoding="utf-8")), from_example=True)
+        self.assertEqual(sorted(pc), ["ask", "default_tv", "home", "people", "phone_remote", "tvs", "weather"])
+        self.assertIsNone(pc["weather"])
+        self.assertEqual(pc["people"][2], {"id": "kids", "name": "Kids"})
+        self.assertEqual(pc["tvs"], [{"id": "living-room", "name": "Living room", "quick": ["sleep"], "picture_modes": []}])
+        self.assertEqual((pc["ask"], pc["phone_remote"]), ({"enabled": False}, False))
+
     def test_apk_config_must_be_example(self):
-        import zipfile
+        import json
+        example = ROOT / "config.example.json"
+        pc = fr.public_config(json.loads(example.read_text(encoding="utf-8")), from_example=True)
         with tempfile.TemporaryDirectory() as d:
-            apk, example = Path(d) / "a.apk", Path(d) / "example.json"
-            example.write_text('{"a": 1}', encoding="utf-8")
-            with zipfile.ZipFile(apk, "w") as z:
-                z.writestr("assets/www/tv/config.js", 'window.COUCH_CONFIG = {"a":1};')
-            fr.check_apk_config(apk, example)
-            with zipfile.ZipFile(apk, "w") as z:
-                z.writestr("assets/www/tv/config.js", 'window.COUCH_CONFIG = {"a":2};')
+            fr.check_apk_config(self.write_apk(d, pc), example)
+            own = json.loads(json.dumps(pc)); own["people"][0]["name"] = "Tomer"
             with self.assertRaises(SystemExit):
-                fr.check_apk_config(apk, example)
+                fr.check_apk_config(self.write_apk(d, own), example)
+            own = json.loads(json.dumps(pc)); own["weather"] = {"place": "Tel Aviv"}
+            with self.assertRaises(SystemExit):
+                fr.check_apk_config(self.write_apk(d, own), example)
 
     def test_refuses_existing_tag(self):
         with self.assertRaises(SystemExit):
