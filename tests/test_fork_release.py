@@ -74,6 +74,14 @@ class Bump(unittest.TestCase):
         self.assertEqual((name, code), ("0.13.33.3", 51))
         self.assertEqual(text, GRADLE % (51, "0.13.33.3"))
 
+    def test_rewrite_version_keeps_line_endings(self):
+        """Windows' text mode turned every LF into CRLF: a 2-line bump became a whole-file diff."""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "build.gradle.kts"
+            f.write_bytes((GRADLE % (49, "0.13.33-native.1")).encode("utf-8"))
+            self.assertEqual(fr.rewrite_version(f), ("0.13.33.2", 50))
+            self.assertEqual(f.read_bytes(), (GRADLE % (50, "0.13.33.2")).encode("utf-8"))
+
     def test_bump_refuses_unknown(self):
         with self.assertRaises(SystemExit):
             fr.bump(GRADLE % (7, "1.0"))

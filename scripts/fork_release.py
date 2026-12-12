@@ -160,14 +160,23 @@ def head() -> str:
     return run(["git", "rev-parse", "HEAD"], capture=True).strip()
 
 
+def rewrite_version(gradle_file: Path) -> tuple[str, int]:
+    """bump() on the file itself, keeping its line endings: text mode on Windows wrote CRLF, so a two-line
+    bump became a whole-file diff (and a conflict with every upstream change to the file)."""
+    with open(gradle_file, encoding="utf-8", newline="") as f:
+        text, name, code = bump(f.read())
+    with open(gradle_file, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    return name, code
+
+
 def build() -> None:
     import os
     import shutil
     clean_tree()
     key = os.environ.get("COUCHTV_KEYSTORE")
     check_key(Path(key) if key else None)
-    text, name, code = bump(GRADLE_FILE.read_text(encoding="utf-8"))
-    GRADLE_FILE.write_text(text, encoding="utf-8")
+    name, code = rewrite_version(GRADLE_FILE)
     run(["git", "add", "--", str(GRADLE_FILE)])
     who = run(["git", "log", "-1", "--format=%an%n%ae"], capture=True).splitlines()
     run(["git", "-c", f"user.name={who[0]}", "-c", f"user.email={who[1]}", "commit", "-q", "-m",
