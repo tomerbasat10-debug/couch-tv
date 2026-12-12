@@ -126,5 +126,22 @@ class ApkAndTag(unittest.TestCase):
         fr.check_tag_free("v0.13.33.2", [], [])
 
 
+class PrivateScan(unittest.TestCase):
+    """What publish pushes (v0.13.33..HEAD) must hold nothing private; other local branches and ignored files are not pushed."""
+    def test_finds_private_addresses_paths_and_emails(self):
+        text = "+SERIAL=10.1.2.3:5555\n+ip 192.168.1.4\n+C:\\Users\\someone\\x\n+mail someone@isp.net\n"
+        rules = {r for r, _ in fr.scan_private(text, [])}
+        self.assertEqual(rules, {"private-ip", "user-path", "email"})
+
+    def test_allows_noreply_and_placeholders(self):
+        text = ("Author: 246757361+tomerbasat10-debug@users.noreply.github.com\n"
+                "+Co-Authored-By: Claude <noreply@anthropic.com>\n+SERIAL=<tv-ip> sh x\n+version 10.0.3\n"
+                "+if (web === this@MainActivity.web) js()\n")
+        self.assertEqual(fr.scan_private(text, []), [])
+
+    def test_denylist_words_match_case_insensitively(self):
+        self.assertEqual([r for r, _ in fr.scan_private("+place: tel aviv\n", ["Tel Aviv"])], ["denylist"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -206,12 +206,52 @@ def publish(version: str) -> None:
     local = run(["git", "tag", "--list"], capture=True).split()
     remote = [l.split("refs/tags/")[-1] for l in run(["git", "ls-remote", "--tags", "fork"], capture=True).splitlines()]
     check_tag_free(tag, local, remote)
-    run(["bash", "scripts/privacy-scan.sh"])
+    check_pushed_history()
     run(["git", "tag", tag])
     run(["git", "push", "--atomic", "fork", "native-home", tag])
     run(["gh", "release", "create", tag, str(OUT / APK_NAME), "--repo", FORK, "--title", f"couch-tv {version}",
          "--notes", f"couch-tv native home {version}", "--verify-tag"])
     print(f"published {tag} to {FORK}")
+
+
+UPSTREAM_BASE = "v0.13.33"
+DENYLIST = Path.home() / ".couch-tv-denylist.txt"
+PRIVATE_RULES = [
+    ("private-ip", re.compile(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
+    ("user-path", re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s<]+|/(?:Users|home)/[a-z][a-z0-9_-]+/", re.I)),
+    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
+]
+ALLOWED_EMAIL = re.compile(r"@users\.noreply\.github\.com$|^noreply@anthropic\.com$|@example\.(?:com|org)$"
+                           r"|^(?:this|super)@[A-Z]\w*\.\w+$")  # Kotlin's this@Outer.member is not an email
+
+
+def scan_private(text: str, deny: list[str]) -> list[tuple[str, str]]:
+    """(rule, line) for every private-looking line: home network addresses, user folders, personal emails, and
+    the owner's own words (DENYLIST, kept outside the repo). privacy-scan.sh reads every local branch and every
+    file in the folder, so it can never pass in a working checkout; this reads only what publish pushes."""
+    hits = []
+    words = [w.strip().lower() for w in deny if w.strip()]
+    for line in text.splitlines():
+        for rule, rx in PRIVATE_RULES:
+            found = rx.findall(line)
+            if rule == "email":
+                found = [e for e in found if not ALLOWED_EMAIL.search(e)]
+            if found:
+                hits.append((rule, line[:120]))
+        low = line.lower()
+        if any(w in low for w in words):
+            hits.append(("denylist", line[:120]))
+    return hits
+
+
+def check_pushed_history() -> None:
+    """Stops when anything private is in our commits (UPSTREAM_BASE..HEAD: diffs, messages, authors)."""
+    text = run(["git", "log", "-p", "--format=Author: %ae%nCommitter: %ce%n%B", f"{UPSTREAM_BASE}..HEAD"], capture=True)
+    deny = DENYLIST.read_text(encoding="utf-8").splitlines() if DENYLIST.is_file() else []
+    hits = scan_private(text, deny)
+    if hits:
+        rules = sorted({r for r, _ in hits})
+        raise SystemExit(f"{len(hits)} private-looking lines in the commits to push ({', '.join(rules)}). Not publishing.")
 
 
 def main(argv: list[str]) -> None:
