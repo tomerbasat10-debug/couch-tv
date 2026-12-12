@@ -54,5 +54,30 @@ class KeyCheck(unittest.TestCase):
         fr.check_key(Path(os.environ["COUCHTV_KEYSTORE"]))
 
 
+GRADLE = """android {
+    defaultConfig {
+        versionCode = %d
+        versionName = "%s"
+    }
+}
+"""
+
+
+class Bump(unittest.TestCase):
+    def test_bump_from_native(self):
+        text, name, code = fr.bump(GRADLE % (49, "0.13.33-native.1"))
+        self.assertEqual((name, code), ("0.13.33.2", 50))
+        self.assertEqual(text, GRADLE % (50, "0.13.33.2"))
+
+    def test_bump_four_part(self):
+        text, name, code = fr.bump(GRADLE % (50, "0.13.33.2"))
+        self.assertEqual((name, code), ("0.13.33.3", 51))
+        self.assertEqual(text, GRADLE % (51, "0.13.33.3"))
+
+    def test_bump_refuses_unknown(self):
+        with self.assertRaises(SystemExit):
+            fr.bump(GRADLE % (7, "1.0"))
+
+
 if __name__ == "__main__":
     unittest.main()

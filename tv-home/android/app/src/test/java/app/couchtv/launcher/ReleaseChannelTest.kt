@@ -165,4 +165,13 @@ class ReleaseChannelTest {
         assertEquals("a release without the app is skipped", "v0.12", ReleaseChannel.pickBeta(listOf(rel("v0.12"), rel("v0.14", asset = false)))!!.tag)
         assertNull(ReleaseChannel.pickBeta(emptyList()))
     }
+
+    /** Tomer's fork numbers its releases 0.13.33.N (docs/superpowers/plans/2026-12-12-foundation.md, Task 2). */
+    @Test fun fourPartVersionsOrderAndAreStable() {
+        assertTrue(ReleaseChannel.newer("0.13.33.2", "0.13.33.1"))
+        assertTrue(ReleaseChannel.newer("0.13.33.2", "0.13.33"))
+        assertTrue("the installed native build updates to the first fork release", ReleaseChannel.newer("0.13.33.2", "0.13.33-native.1"))
+        assertFalse(ReleaseChannel.newer("0.13.33.9", "0.13.34"))
+        assertTrue(ReleaseChannel.stableOk(Release("v0.13.33.2", false, false, true)))
+    }
 }
