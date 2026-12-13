@@ -60,6 +60,30 @@ class SettingsPanelTest {
     private fun key(p: SettingsPanel, action: Int, code: Int, repeat: Int = 0) = p.handle(KeyEvent(0L, 0L, action, code, repeat))
     private fun press(p: SettingsPanel, code: Int) { key(p, KeyEvent.ACTION_DOWN, code); key(p, KeyEvent.ACTION_UP, code) }
 
+    private fun texts(v: View?): List<String> = when (v) {
+        is android.widget.TextView -> listOf(v.text.toString())
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /** Review 13 Dec: Check for updates ran, but the answer showed only after leaving the page and coming back. */
+    @Test fun updateResultRedrawsWhileOpen() {
+        var state = "{}"
+        val env = object : SettingsEnv by Env() { override fun updateState() = state }
+        val p = SettingsPanel(ctx, homeUnit(ctx)) { SettingsModel(ctx, env) }.also { it.open(); lay(it) }
+        repeat(7) { press(p, KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("tv", p.focusedId)
+        press(p, KeyEvent.KEYCODE_DPAD_CENTER)
+        press(p, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("updates", p.focusedId)
+        state = """{"available":true,"latest":"0.13.33.5"}"""
+        app.couchtv.launcher.Updater.nativeListener!!.invoke(state)   // the check finished on its thread
+        assertTrue(texts(p.rowView("updates")).any { "0.13.33.5" in it })
+        assertEquals("updates", p.focusedId)
+        p.close()
+        assertEquals("closing lets go of the panel", null, app.couchtv.launcher.Updater.nativeListener)
+    }
+
     @Test fun opensOnRoot() {
         val p = panel()
         assertTrue(p.isShowing)

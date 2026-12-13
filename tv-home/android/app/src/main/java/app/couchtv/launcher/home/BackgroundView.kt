@@ -69,7 +69,7 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         one.getPixel(0, 0)
     }.getOrNull()
 
-    private val silk: Boolean get() = settings?.background == Background.SILK
+    private val silk: Boolean get() = settings?.background == Background.SILK || !aerialsSupported()
 
     /**
      * The first frame of a cold start: the settings and the still only (one decode: the saved last frame, else a silk
@@ -190,6 +190,12 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     }
 
     companion object {
+        /**
+         * Android 6 (API 23) ignores network_security_config, so Apple Root CA (sylvan.apple.com) is never trusted
+         * there and every aerial fails its TLS handshake. Such a TV shows silk and never streams (review 13 Dec).
+         */
+        internal var aerialsSupported: () -> Boolean = { android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N }
+
         const val DIM_ALPHA = 0.28f
         const val FADE_MS = 400L
         private val SILKS = intArrayOf(R.drawable.silk_blue, R.drawable.silk_ember, R.drawable.silk_layers)

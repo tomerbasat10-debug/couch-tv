@@ -148,6 +148,12 @@ class PrivateScan(unittest.TestCase):
         self.assertIn("v0.13.33..HEAD", args)
         self.assertEqual(args[-2:], ["--", ":(exclude)tests/test_fork_release.py"])
 
+    def test_pushed_log_includes_author_and_committer_names(self):
+        """Review 13 Dec: names were not in the scanned text, so a real name as author was never checked."""
+        fmt = next(a for a in fr.pushed_log_args() if a.startswith("--format="))
+        for field in ("%an", "%ae", "%cn", "%ce"):
+            self.assertIn(field, fmt)
+
     def test_run_reads_utf8_output(self):
         """git log prints UTF-8 (Hebrew docs); Windows' default code page garbled or crashed on it."""
         out = fr.run([sys.executable, "-c", "import sys; sys.stdout.buffer.write('שבת'.encode('utf-8'))"], capture=True)

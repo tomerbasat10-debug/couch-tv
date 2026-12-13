@@ -50,7 +50,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
         val h = st
         val quickOn = QUICK.filter { it.second in h.quick }.map { s(quickLabel(it.second)) }
         return listOf(
-            Row("look", Kind.TOPIC, s(R.string.set_look), bgLabel(h.background), topic = Topic.LOOK),
+            Row("look", Kind.TOPIC, s(R.string.set_look), bgLabel(shown(h.background)), topic = Topic.LOOK),
             Row("weather", Kind.TOPIC, s(R.string.set_weather), placeName(h), topic = Topic.WEATHER),
             Row("apps", Kind.TOPIC, s(R.string.set_apps), hiddenCount(HomeSettings.stList(c, "hidden_apps").size), topic = Topic.APPS),
             Row("quick", Kind.TOPIC, s(R.string.set_quick),
@@ -66,7 +66,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
         val h = st
         return when (topic) {
             Topic.LOOK -> listOf(
-                Row("background", Kind.CHOICE, s(R.string.set_background), bgLabel(h.background)),
+                Row("background", Kind.CHOICE, s(R.string.set_background), bgLabel(shown(h.background))),
                 Row("clock", Kind.TOGGLE, s(R.string.set_clock), s(if (h.clock24) R.string.set_clock_24 else R.string.set_clock_12)),
             )
             Topic.WEATHER -> listOf(
@@ -106,9 +106,10 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     fun sub(rowId: String): List<Row> {
         val h = st
         return when (rowId) {
-            "background" -> listOf(
-                Row("aerials", Kind.OPTION, s(R.string.set_bg_aerials), checked = h.background == Background.AERIALS),
-                Row("silk", Kind.OPTION, s(R.string.set_bg_silk), checked = h.background == Background.SILK),
+            "background" -> listOfNotNull(
+                Row("aerials", Kind.OPTION, s(R.string.set_bg_aerials), checked = shown(h.background) == Background.AERIALS)
+                    .takeIf { BackgroundView.aerialsSupported() },   // Android 6: aerials cannot play there
+                Row("silk", Kind.OPTION, s(R.string.set_bg_silk), checked = shown(h.background) == Background.SILK),
             )
             "quick" -> QUICK.map { (id, q) -> Row(id, Kind.OPTION, s(quickLabel(q)), checked = q in h.quick) }
             "hidden" -> {
@@ -165,6 +166,8 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
         return Nav.Stay
     }
 
+    /** What the TV really shows: silk where aerials cannot play (Android 6, BackgroundView.aerialsSupported). */
+    private fun shown(b: Background) = if (BackgroundView.aerialsSupported()) b else Background.SILK
     private fun bgLabel(b: Background) = s(if (b == Background.SILK) R.string.set_bg_silk else R.string.set_bg_aerials)
 
     private fun quickLabel(q: Quick) = when (q) {

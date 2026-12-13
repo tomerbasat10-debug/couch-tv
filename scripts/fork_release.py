@@ -251,7 +251,7 @@ SCANNER_SAMPLES = "tests/test_fork_release.py"
 def pushed_log_args() -> list[str]:
     """git log over our commits (diffs, messages, authors), minus this scanner's own test file, which holds
     made-up private-looking samples on purpose."""
-    return ["git", "log", "-p", "--format=Author: %ae%nCommitter: %ce%n%B", f"{UPSTREAM_BASE}..HEAD",
+    return ["git", "log", "-p", "--format=Author: %an <%ae>%nCommitter: %cn <%ce>%n%B", f"{UPSTREAM_BASE}..HEAD",
             "--", f":(exclude){SCANNER_SAMPLES}"]
 
 

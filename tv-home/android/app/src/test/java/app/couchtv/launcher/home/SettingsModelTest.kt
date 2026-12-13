@@ -75,6 +75,14 @@ class SettingsModelTest {
         assertEquals(listOf(true, false), m.sub("background").map { it.checked })
     }
 
+    @Test fun androidSixOffersOnlySilk() {
+        BackgroundView.aerialsSupported = { false }
+        try {
+            assertEquals(listOf("silk"), model().sub("background").map { it.id })
+            assertEquals(listOf(true), model().sub("background").map { it.checked })
+        } finally { BackgroundView.aerialsSupported = { true } }
+    }
+
     @Test fun quickChecksToggleInOrder() {
         st("""{"quick":["sleep"]}""")
         val m = model()

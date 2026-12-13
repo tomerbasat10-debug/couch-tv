@@ -37,7 +37,20 @@ class BackgroundViewTest {
         last.delete()
     }
 
-    @After fun reset() = AerialPlayer.resetForTest()
+    @After fun reset() { AerialPlayer.resetForTest(); BackgroundView.aerialsSupported = { true } }
+
+    /** Review 13 Dec: on Android 6 Apple's root is never trusted, so aerials there must not even try. */
+    @Test fun androidSixShowsSilkAndNeverStreams() {
+        BackgroundView.aerialsSupported = { false }
+        AerialPlayer.online = { true }
+        val bg = BackgroundView(ctx)
+        bg.show(HomeSettings.DEFAULT.copy(background = Background.AERIALS))
+        assertTrue(bg.stillSource is StillSource.Silk)
+        assertFalse(bg.player.hasPlayer)
+        bg.resume()
+        assertFalse(bg.player.hasPlayer)
+        assertEquals(0, asked)
+    }
 
     private fun assertStillShown(bg: BackgroundView) {
         assertEquals(View.VISIBLE, bg.still.visibility)

@@ -73,6 +73,9 @@ object Updater {
     /** Called on the main thread with the new state (JSON) whenever it changes. Set by Page. */
     @Volatile var listener: ((String) -> Unit)? = null
 
+    /** The native Home settings (home.SettingsPanel) while it is open: redraws Updates when the state changes. */
+    @Volatile var nativeListener: ((String) -> Unit)? = null
+
     private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences(STORE, Context.MODE_PRIVATE)
     private fun repo(): String? = BuildConfig.UPDATE_REPO.takeIf { REPO.matches(it) }
     private fun current(): String = BuildConfig.VERSION_NAME
@@ -109,7 +112,7 @@ object Updater {
 
     private fun changed(ctx: Context) {
         val json = state(ctx)
-        main.post { listener?.invoke(json) }
+        main.post { listener?.invoke(json); nativeListener?.invoke(json) }
     }
 
     fun setAuto(ctx: Context, on: Boolean) {

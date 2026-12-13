@@ -91,6 +91,9 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
     internal val focusedId: String get() = rows.getOrNull(index)?.id ?: ""
     internal fun rowView(id: String): View? = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { list.getChildAt(it) }
 
+    /** Redraws Updates when a check started here finishes (Updater runs it on another thread). */
+    private val updates: (String) -> Unit = { refreshIfShowing() }
+
     fun open() {
         stack.clear()
         stack.add(Screen())
@@ -99,12 +102,21 @@ class SettingsPanel(c: Context, private val u: Float, private val model: () -> S
         visibility = View.VISIBLE
         render(slide = 0)
         requestFocus()
+        app.couchtv.launcher.Updater.nativeListener = updates
+    }
+
+    /** Rebuilds the card in place, keeping the focused row: the values may have changed while it was open. */
+    fun refreshIfShowing() {
+        if (visibility != View.VISIBLE || stack.isEmpty()) return
+        rows.getOrNull(index)?.let { stack.last().focus = it.id }
+        render(slide = 0)
     }
 
     fun close() {
         if (visibility == View.GONE) return
         visibility = View.GONE
         armed = false
+        if (app.couchtv.launcher.Updater.nativeListener === updates) app.couchtv.launcher.Updater.nativeListener = null
         runCatching { onClosed?.invoke() }
     }
 
