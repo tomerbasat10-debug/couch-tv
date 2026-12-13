@@ -25,6 +25,8 @@ interface SettingsEnv {
     fun setWakeOn(on: Boolean)
     fun updateState(): String
     fun checkUpdates()
+    /** Updater.install: download the offered version, check it, and hand it to Android's installer. */
+    fun installUpdate()
     fun setUpdatesAuto(on: Boolean)
     fun openWeb(screen: String)
     fun openAndroidSettings(): Boolean
@@ -42,6 +44,29 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     private val t: Context get() = localized(c, st.language)
     private fun s(id: Int, vararg a: Any): String = t.getString(id, *a)
     private fun onOff(b: Boolean) = s(if (b) R.string.set_on else R.string.set_off)
+
+    /**
+     * Updates: "Check for updates", or "Update to X" once a version is on offer, with what the Updater is doing
+     * (checking, the download's percent, Android's installer asking) or why the last try did not work.
+     */
+    private fun updatesRow(u: JSONObject): Row {
+        val available = u.optBoolean("available")
+        val latest = u.optString("latest")
+        val title = if (available) s(R.string.set_update_install, latest) else s(R.string.set_updates)
+        val value = when (u.optString("busy")) {
+            "checking" -> s(R.string.set_update_checking)
+            "downloading" -> s(R.string.set_update_downloading, u.optInt("progress"))
+            "installing" -> s(R.string.set_update_confirm)
+            else -> when (u.optString("error")) {
+                "", "cancelled" -> if (!available && u.optLong("checked") > 0L) s(R.string.set_update_latest) else ""
+                "allow" -> s(R.string.set_update_allow)
+                "net" -> s(R.string.set_update_net)
+                else -> s(R.string.set_update_failed)
+            }
+        }
+        return Row("updates", Kind.ACTION, title, value)
+    }
+
     private fun upd(): JSONObject = runCatching { JSONObject(env.updateState()) }.getOrDefault(JSONObject())
     private fun hiddenCount(n: Int) = if (n == 0) s(R.string.set_none) else s(R.string.set_hidden_count, n)
     private fun placeName(h: HomeSettings) = h.weather?.name?.takeIf { it.isNotEmpty() } ?: s(R.string.set_place_none)
@@ -88,8 +113,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 val u = upd()
                 listOf(
                     Row("wake", Kind.TOGGLE, s(R.string.set_wake), onOff(env.wakeOn())),
-                    Row("updates", Kind.ACTION, s(R.string.set_updates),
-                        if (u.optBoolean("available")) s(R.string.set_update_available, u.optString("latest")) else ""),
+                    updatesRow(u),
                     Row("updates_auto", Kind.TOGGLE, s(R.string.set_updates_auto), onOff(u.optBoolean("auto"))),
                     Row("phone", Kind.LINK, s(R.string.set_phone)),
                     Row("android", Kind.ACTION, s(R.string.set_android)),
@@ -139,7 +163,12 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             "shabbat_mode" -> write("shabbat", !h.shabbat)
             "shabbat_look" -> write("shabbat_look", !h.shabbatLook)
             "wake" -> { env.setWakeOn(!env.wakeOn()); env.changed(); Nav.Stay }
-            "updates" -> { env.checkUpdates(); Nav.Stay }
+            "updates" -> {
+                val u = upd()
+                // a version on offer: OK installs it (as the web's "Update to"); otherwise OK looks again
+                if (u.optString("busy").isEmpty()) { if (u.optBoolean("available")) env.installUpdate() else env.checkUpdates() }
+                Nav.Stay
+            }
             "updates_auto" -> { env.setUpdatesAuto(!upd().optBoolean("auto")); Nav.Stay }
             "android" -> { env.openAndroidSettings(); Nav.Stay }
             "place", "edit", "phone", "help", "designs", "advanced" -> { env.openWeb("settings"); Nav.Close }

@@ -29,6 +29,7 @@ class SettingsModelTest {
         override fun setWakeOn(on: Boolean) { wake = on; calls.add("wake:$on") }
         override fun updateState() = state
         override fun checkUpdates() { calls.add("check") }
+        override fun installUpdate() { calls.add("install") }
         override fun setUpdatesAuto(on: Boolean) { calls.add("auto:$on") }
         override fun openWeb(screen: String) { calls.add("web:$screen") }
         override fun openAndroidSettings(): Boolean { calls.add("android"); return true }
@@ -123,6 +124,24 @@ class SettingsModelTest {
         m.press("wake"); m.press("updates"); m.press("updates_auto"); m.press("android")
         assertEquals(Nav.Close, m.press("advanced"))
         assertEquals(listOf("wake:false", "check", "auto:true", "android", "web:settings"), env.calls.filter { it != "changed" })
+    }
+
+    @Test fun anOfferedVersionIsInstalledFromTheRow() {
+        val m = model()
+        fun row() = m.page(Topic.TV).first { it.id == "updates" }
+        env.state = """{"available":true,"latest":"0.13.33.5","busy":"","error":""}"""
+        assertEquals("Update to 0.13.33.5", row().label)
+        m.press("updates")
+        assertEquals(listOf("install"), env.calls.filter { it != "changed" })
+        env.state = """{"available":true,"latest":"0.13.33.5","busy":"downloading","progress":40}"""
+        assertEquals("Downloading 40%", row().value)
+        m.press("updates")   // busy: nothing more
+        assertEquals(listOf("install"), env.calls.filter { it != "changed" })
+        env.state = """{"available":true,"latest":"0.13.33.5","busy":"","error":"allow"}"""
+        assertEquals("Allow installing apps, then press again", row().value)
+        env.state = """{"available":false,"latest":"0.13.33.5","busy":"","error":"","checked":5}"""
+        assertEquals("Check for updates", row().label)
+        assertEquals("This is the latest version", row().value)
     }
 
     @Test fun shabbatToggles() {

@@ -29,6 +29,7 @@ class SettingsPanelTest {
         override fun setWakeOn(on: Boolean) {}
         override fun updateState() = "{}"
         override fun checkUpdates() {}
+        override fun installUpdate() {}
         override fun setUpdatesAuto(on: Boolean) {}
         override fun openWeb(screen: String) {}
         override fun openAndroidSettings() = true

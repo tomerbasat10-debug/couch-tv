@@ -56,7 +56,14 @@
     <string name="set_people_edit">עריכה מהטלפון</string>
     <string name="set_wake">לפתוח את Couch TV כשהטלוויזיה נדלקת</string>
     <string name="set_updates">בדיקת עדכונים</string>
-    <string name="set_update_available">גרסה %1$s זמינה</string>
+    <string name="set_update_install">עדכון לגרסה %1$s</string>
+    <string name="set_update_checking">בודק…</string>
+    <string name="set_update_downloading">מוריד %1$d%%</string>
+    <string name="set_update_confirm">לאשר במסך שייפתח</string>
+    <string name="set_update_latest">זו הגרסה האחרונה</string>
+    <string name="set_update_allow">צריך לאשר התקנת אפליקציות, ואז ללחוץ שוב</string>
+    <string name="set_update_net">אין חיבור ל-GitHub</string>
+    <string name="set_update_failed">לא הותקן, שום דבר לא השתנה</string>
     <string name="set_updates_auto">להודיע על גרסה חדשה</string>
     <string name="set_phone">הגדרה מהטלפון</string>
     <string name="set_android">הגדרות אנדרואיד</string>

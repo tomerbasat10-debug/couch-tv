@@ -1948,6 +1948,7 @@ class MainActivity : Activity() {
         override fun setWakeOn(on: Boolean) = WakeReturn.setEnabled(this@MainActivity, on)
         override fun updateState(): String = Updater.state(this@MainActivity)
         override fun checkUpdates() = Updater.check(this@MainActivity, true)
+        override fun installUpdate() = Updater.install(this@MainActivity)
         override fun setUpdatesAuto(on: Boolean) = Updater.setAuto(this@MainActivity, on)
         override fun openWeb(screen: String) { homeView?.settingsPanel?.close(); openWebScreen(screen) }
         override fun openAndroidSettings(): Boolean = openAndroidSettingsNow()
