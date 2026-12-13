@@ -46,19 +46,6 @@ object ClockText {
     }
 }
 
-/** The screensaver clock's colour: the picture's hue, very pale (as a phone tints its Lock Screen clock). */
-object ClockTint {
-    /** [avg]: the picture's average colour, or null for none (white). */
-    fun from(avg: Int?): Int {
-        if (avg == null) return Color.WHITE
-        val hsv = FloatArray(3)
-        Color.colorToHSV(avg, hsv)
-        hsv[1] = (hsv[1] * 0.45f).coerceAtMost(0.16f)
-        hsv[2] = 0.98f
-        return Color.HSVToColor(hsv)
-    }
-}
-
 // Inter Display 600 (res/font/inter_clock_600.ttf). Resources.getFont is API 26; below that the raw file is copied out.
 internal fun clockFace(c: Context): Typeface = try {
     if (android.os.Build.VERSION.SDK_INT >= 26) c.resources.getFont(R.font.inter_clock_600)
@@ -70,9 +57,9 @@ internal fun clockFace(c: Context): Typeface = try {
 } catch (e: Throwable) { Typeface.DEFAULT_BOLD }
 
 /**
- * The screensaver's big clock (a phone Lock Screen's tall clock): heavy digits drawn [TALL] times taller than the
- * font, in a pale [tint], with a soft shadow, and Apple's soft roll for the digits that change. Draws to its own
- * bounds, centred; the parent sizes and places it.
+ * The screensaver's big clock, as a Mac's Lock Screen: large digits in see-through white ([OPACITY]), so the picture
+ * moves inside them, with no shadow, and Apple's soft roll for the digits that change. Draws to its own bounds,
+ * centred; the parent sizes and places it.
  */
 class GlassClockView(c: Context) : View(c) {
     private var h24 = true
@@ -86,11 +73,11 @@ class GlassClockView(c: Context) : View(c) {
     private var started = false
     private var tickPosted = false
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = clockFace(c); textAlign = Paint.Align.LEFT; letterSpacing = -0.04f }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = clockFace(c); textAlign = Paint.Align.LEFT; letterSpacing = -0.03f }
     private var baseline = 0f
     private val ease = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)   // the web's cubic-bezier(0.2, 0.8, 0.2, 1)
 
-    /** The digits' colour ([ClockTint.from] the picture); white until told. */
+    /** The digits' colour, drawn at [OPACITY]; white. */
     var tint: Int = Color.WHITE
         set(v) { if (field == v) return; field = v; applyColors(); invalidate() }
 
@@ -189,25 +176,21 @@ class GlassClockView(c: Context) : View(c) {
     // ---- drawing ----
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        // the digits' cap height times TALL fills 92% of the box
+        // the digits' cap height fills 92% of the box, in the middle of it
         val r = Rect()
         fill.textSize = 100f
         fill.getTextBounds("0", 0, 1, r)
         val capPer100 = (r.bottom - r.top).toFloat().coerceAtLeast(1f)
-        fill.textSize = 100f * (h * 0.92f / TALL) / capPer100
+        fill.textSize = 100f * (h * 0.92f) / capPer100
         fill.getTextBounds("0", 0, 1, r)
         val cap = (r.bottom - r.top).toFloat()
-        // the baseline in the unscaled space, so the scaled digits sit in the middle of the box
-        baseline = (h - cap * TALL) / 2f / TALL + cap
-        fill.setShadowLayer(h * 0.03f / TALL, 0f, h * 0.012f / TALL, Color.argb(80, 0, 0, 0))
+        baseline = (h - cap) / 2f + cap
         applyColors()
     }
 
     private fun applyColors() {
         val k = if (dim) 0.8f else 1f
-        val a = fill.alpha
-        fill.color = Color.rgb((Color.red(tint) * k).toInt(), (Color.green(tint) * k).toInt(), (Color.blue(tint) * k).toInt())
-        fill.alpha = a
+        fill.color = Color.argb(OPACITY, (Color.red(tint) * k).toInt(), (Color.green(tint) * k).toInt(), (Color.blue(tint) * k).toInt())
     }
 
     private fun positions(s: String): FloatArray {
@@ -227,11 +210,9 @@ class GlassClockView(c: Context) : View(c) {
 
     override fun onDraw(canvas: Canvas) {
         if (text.isEmpty() || width == 0) return
-        canvas.save()
-        canvas.scale(1f, TALL)
         val xs = positions(text)
         val rolling = anim != null && mask.size == text.length
-        val rise = height / TALL * 0.38f
+        val rise = height * 0.38f
         val p = progress
         for (i in text.indices) {
             if (rolling && mask[i]) glyph(canvas, text, i, xs[i], rise * (1f - p), p)   // the new one rises from below
@@ -243,11 +224,12 @@ class GlassClockView(c: Context) : View(c) {
                 if (oldText.length != text.length || mask[i]) glyph(canvas, oldText, i, ox[i], -rise * p, 1f - p)   // the old one lifts and fades
             }
         }
-        canvas.restore()
     }
 
     companion object {
-        /** How much taller than the font the digits are drawn. */
-        const val TALL = 1.45f
+        /** The digits' alpha: white at 58%, as a Mac's Lock Screen clock. */
+        const val OPACITY = 148
+        /** The date's colour above it: white at 78%. */
+        val DATE_COLOUR = Color.argb(199, 255, 255, 255)
     }
 }

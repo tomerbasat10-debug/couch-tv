@@ -56,19 +56,6 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     /** The place of the aerial now on screen, each time one starts; null when none is (the still, or silk). */
     var onAerial: ((String?) -> Unit)? = null
 
-    /**
-     * The picture's average colour, for the screensaver clock's tint: the last saved aerial frame, else the still on
-     * screen; null when there is neither.
-     */
-    fun averageColour(): Int? = runCatching {
-        val f = if (silk) null else player.lastFrame()
-        val b = f?.let { android.graphics.BitmapFactory.decodeFile(it.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 16 }) }
-            ?: decoded?.bmp
-            ?: return@runCatching null
-        val one = Bitmap.createScaledBitmap(b, 1, 1, true)
-        one.getPixel(0, 0)
-    }.getOrNull()
-
     private val silk: Boolean get() = settings?.background == Background.SILK || !aerialsSupported()
 
     /**

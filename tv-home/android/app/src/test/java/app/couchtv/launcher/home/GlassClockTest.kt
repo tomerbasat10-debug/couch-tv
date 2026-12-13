@@ -103,12 +103,14 @@ class GlassClockTest {
         draw(v)
     }
 
-    @Test fun clockTintIsAPaleVersionOfThePicture() {
-        assertEquals(android.graphics.Color.WHITE, ClockTint.from(null))
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(ClockTint.from(android.graphics.Color.rgb(20, 60, 200)), hsv)
-        assertTrue(hsv[0] in 220f..235f)      // still blue
-        assertTrue(hsv[1] <= 0.16f + 1e-4f)   // but pale
-        assertTrue(hsv[2] >= 0.97f)           // and bright
+    @Test fun digitsAreSeeThroughWhiteLikeAMacLockScreen() {
+        val v = view()
+        v.setTime(at(2026, 12, 5, 18, 50), true)
+        draw(v)
+        val c = v.colourForTest()
+        assertEquals(android.graphics.Color.WHITE, c or 0xFF000000.toInt())
+        assertEquals(GlassClockView.OPACITY, android.graphics.Color.alpha(c))
+        v.setDim(true)
+        assertEquals(GlassClockView.OPACITY, android.graphics.Color.alpha(v.colourForTest()))   // night dims the colour, not the see-through
     }
 }

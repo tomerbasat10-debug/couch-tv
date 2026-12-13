@@ -328,13 +328,11 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         enterSaver()
     }
 
-    /** Everything but the aerial fades out; the big clock and the date fade in, tinted from the picture. */
+    /** Everything but the aerial fades out; the big clock and the date fade in, in see-through white (a Mac's Lock Screen). */
     private fun enterSaver() {
         saver = true
         runCatching { topShelf.rest(null, shows) }
-        val tint = ClockTint.from(background.averageColour())
-        clock.tint = tint
-        date.setTextColor(tint)
+        date.setTextColor(GlassClockView.DATE_COLOUR)
         clock.tz = tz
         clock.setTime(System.currentTimeMillis(), settings.clock24)
         for (v in chrome()) { v.animate().cancel(); v.animate().alpha(0f).setDuration(SAVER_FADE_MS).start() }
@@ -662,8 +660,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     companion object {
         /** The web home's clock box: 30% of the screen high, its top at 15%. */
         /** The screensaver clock's box: 40% of the screen high, its top at 14%. */
-        const val CLOCK_HEIGHT = 0.40f
-        const val CLOCK_TOP = 0.14f
+        const val CLOCK_HEIGHT = 0.235f
+        const val CLOCK_TOP = 0.165f
         /** No key for this long: the screensaver (Apple TV's default is 5 minutes too). */
         const val SAVER_MS = 5 * 60_000L
         private const val SAVER_FADE_MS = 700L
