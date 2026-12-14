@@ -206,6 +206,20 @@ case "$NOW" in
   *app.couchtv.launcher/*) ;;
   *) echo "The TV did not take couch-tv as its home (it says: $NOW). Nothing was switched off."; exit 1 ;;
 esac
+# TCL: AUTO_START is reset to ignore after a wall power cut; allow it once after home is set so
+# FireWatch/KeyWatch can bind at boot (AGENTS.md TCL path). Harmless on other makers.
+MANU=$("$PY" "$T" shell "getprop ro.product.manufacturer" 2>/dev/null | tr -d '\r' || true)
+BRAND=$("$PY" "$T" shell "getprop ro.product.brand" 2>/dev/null | tr -d '\r' || true)
+case "$(printf '%s %s' "$MANU" "$BRAND" | tr '[:upper:]' '[:lower:]')" in
+  *tcl*)
+    "$PY" "$T" shell "appops set app.couchtv.launcher AUTO_START allow" > /dev/null 2>&1 || true
+    if "$PY" "$T" shell "appops get app.couchtv.launcher AUTO_START" 2>/dev/null | grep -q allow; then
+      echo "     TCL: AUTO_START allow (survives better across reboots; still open the app once and check Accessibility)"
+    else
+      echo "     TCL: could not set AUTO_START here; after a power cut, open couch-tv once and check Accessibility"
+    fi
+    ;;
+esac
 # Keep watching with no computer reads Android's Watch Next list, which needs this permission.
 "$PY" "$T" shell "pm grant app.couchtv.launcher android.permission.READ_TV_LISTINGS" > /dev/null 2>&1 || true
 # The screensaver quick button cuts the screen timeout for a moment (its own screensaver refuses

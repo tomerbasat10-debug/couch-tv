@@ -64,6 +64,13 @@ PAIRING_KEY = str(BRIDGE.get("pairing_key") or os.environ.get("BRIDGE_KEY") or "
 if PAIRING_KEY and not re.fullmatch(r"[A-Za-z0-9_-]{12,128}", PAIRING_KEY):
     raise SystemExit("bridge.pairing_key: use 12 to 128 letters, digits, - or _ "
                      "(for example: python3 -c 'import secrets; print(secrets.token_urlsafe(18))')")
+if not PAIRING_KEY:
+    import sys
+    print(
+        "warning: bridge.pairing_key is empty — anyone on the Wi-Fi can use the phone remote and assistant. "
+        "Set bridge.pairing_key in config.json (12–128 letters, digits, - or _) to require a password.",
+        file=sys.stderr,
+    )
 CLIENT_NAME = CONFIG.get("client_name", "Couch TV bridge")
 
 # Languages accepted by the TV home and its settings (tv-home/web/i18n.js).

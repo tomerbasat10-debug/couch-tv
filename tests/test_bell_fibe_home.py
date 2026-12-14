@@ -28,7 +28,8 @@ class BellFibeHome(unittest.TestCase):
 
     def test_fibe_opened_from_couch_tv_is_left_alone(self):
         self.assertRegex(WATCH, r"pkg == BELL_FIBE_HOME && fibeOpenedOnPurpose")
-        body = MAIN.split("private fun launchPackage", 1)[1].split("private fun start", 1)[0]
+        # launchPackage is internal (was private); keep the split loose.
+        body = MAIN.split("fun launchPackage", 1)[1].split("\n    fun ", 1)[0]
         self.assertIn("FireWatch.fibeOpenedNow()", body)
 
     def test_apply_switches_the_watch_on_for_fibe(self):

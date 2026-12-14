@@ -293,6 +293,8 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         if (!alive()) return
         leaveSaver(animate = false)
         sleep.hide()
+        dock.closeMore()
+        dock.closeMenu()
         main.removeCallbacks(idle)
         settingsPanel.open()
     }
@@ -406,10 +408,13 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
 
     private fun bindDock() {
         val saved = DockPrefs.readOrder(a)
-        val key = Triple(apps, settings.hidden, saved)
+        // Fresh prefs: hide() writes hidden_apps; a stale settings.hidden would put the tile back on loadLocal.
+        val fresh = HomeSettings.read(a)
+        val hidden = fresh.hidden
+        val key = listOf(apps, hidden, saved, settings.language, fresh.lighter)
         if (key == dockKey) return
         dockKey = key
-        dock.bind(apps, saved, settings.hidden)
+        dock.bind(apps, saved, hidden, lighter = fresh.lighter)
     }
 
     private fun bindTop() {

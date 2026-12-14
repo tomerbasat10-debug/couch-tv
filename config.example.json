@@ -5,6 +5,7 @@
     "fallback_hosts": [],
     "pairing_key": ""
   },
+  "_comment_pairing_key": "Empty pairing_key means anyone on the Wi-Fi can use the remote. Prefer 12–128 letters/digits/-/_ (see docs/REMOTE.md).",
   "default_tv": "living-room",
   "tvs": [
     {

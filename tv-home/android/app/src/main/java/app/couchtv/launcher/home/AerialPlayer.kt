@@ -94,6 +94,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private var framed = false   // a frame of the current player is on the surface, so a copy is not black
     private var errors = 0
     private var idle = false     // gave up, or nothing to play: the still is back, and the tick looks again each minute
+    @Volatile private var capturing = false  // one PixelCopy at a time (~8 MB at 1920×1080)
 
     /** Play the 4K copies (Home settings, Look, Video quality); from the next aerial on. */
     @Volatile var uhd: Boolean = false
@@ -110,6 +111,14 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
      * that the player looks again, and the next first frame fades the still out.
      */
     var onIdle: (() -> Unit)? = null
+
+    /**
+     * Called on the main thread when the surface may go black for a moment (between aerials, or an error
+     * retry) so the still can cover until the next first frame. Between aerials it gets the end frame just copied
+     * (RGB_565, now the caller's), so the gap shows that frame and nothing is decoded on the main thread; null when
+     * there is none (an error, or the copy failed).
+     */
+    var onCover: ((Bitmap?) -> Unit)? = null
 
     internal val hasPlayer: Boolean get() = player != null
 
@@ -129,17 +138,28 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED && wanted) {
-                capture()   // the end of this aerial, so the still is fresh if nothing follows
+                // The end of this aerial: saved as the still, and handed to the cover for the gap before the next
+                // one (Exo clears the surface before the next prepare). Dropped if the next aerial is already on
+                // screen, or the player stopped, by the time the copy is back.
+                val g = gen
+                capture { frame ->
+                    if (g == gen && wanted && !framed) runCatching { onCover?.invoke(frame) }.onFailure { frame?.recycle() }
+                    else frame?.recycle()
+                }
+                framed = false
                 chooseNext(gen)
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // The decoder is gone and some boxes then show black. Try another (it may be cached); after
-            // three in a row, give up: the still comes back and the tick tries again in a minute.
+            // The decoder is gone and some boxes then show black. Cover with the still, try another (it may
+            // be cached); after three in a row, give up and the tick tries again in a minute.
             framed = false
             if (!wanted) return
-            if (++errors <= 3) chooseNext(gen) else goIdle()
+            if (++errors <= 3) {
+                runCatching { onCover?.invoke(null) }
+                chooseNext(gen)
+            } else goIdle()
         }
     }
 
@@ -182,6 +202,8 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
         framed = false
         idle = false
         errors = 0
+        // capturing is left to the copy's own callback (PixelCopy always answers): clearing it here would let a
+        // second 8 MB copy start while the first is still in flight.
         val p = player ?: return
         player = null
         current = null
@@ -237,7 +259,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
         // A small buffer: the file is on disk (or being written there), and the box has 2 GB.
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(3_000, 10_000, 1_000, 2_000)
-            .setTargetBufferBytes(16 * 1024 * 1024)
+            .setTargetBufferBytes(8 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         return ExoPlayer.Builder(app, renderers).setLoadControl(load).build().apply {
@@ -258,20 +280,32 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
      * Copies the surface into a 1920x1080 bitmap (the request is on the main thread) and saves it on the frame thread.
      * Full 1080p: the still is what the home shows first, and at 960x540 it looked soft on a 4K TV.
      */
-    private fun capture() {
-        if (Build.VERSION.SDK_INT < 24 || !framed || player == null) return
-        runCatching {
-            val s = surface.holder.surface
-            if (s == null || !s.isValid) return
-            val bmp = Bitmap.createBitmap(FRAME_W, FRAME_H, Bitmap.Config.ARGB_8888)
-            try {
-                PixelCopy.request(surface, bmp, { result ->
-                    runCatching { if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) save(bmp, lastFile) }
-                    bmp.recycle()
-                }, frameHandler)
-            } catch (t: Throwable) {
+    private fun capture(done: ((Bitmap?) -> Unit)? = null) {
+        // [done], if any, always gets an answer on the main thread: an RGB_565 copy of the saved frame, or null.
+        fun answer(b: Bitmap?) { if (done == null) b?.recycle() else main.post { done(b) } }
+        if (Build.VERSION.SDK_INT < 24 || !framed || player == null || capturing) { answer(null); return }
+        val s = runCatching { surface.holder.surface }.getOrNull()
+        if (s == null || !s.isValid) { answer(null); return }
+        val bmp = runCatching { Bitmap.createBitmap(FRAME_W, FRAME_H, Bitmap.Config.ARGB_8888) }.getOrNull()
+        if (bmp == null) { answer(null); return }
+        try {
+            capturing = true
+            PixelCopy.request(surface, bmp, { result ->
+                var copy: Bitmap? = null
+                runCatching {
+                    if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) {
+                        save(bmp, lastFile)
+                        if (done != null) copy = bmp.copy(Bitmap.Config.RGB_565, false)
+                    }
+                }
                 bmp.recycle()
-            }
+                capturing = false
+                answer(copy)
+            }, frameHandler)
+        } catch (t: Throwable) {
+            capturing = false
+            bmp.recycle()
+            answer(null)
         }
     }
 

@@ -157,6 +157,22 @@ class SettingsModelTest {
         assertEquals(null, row())   // silk has no video to choose a quality for
     }
 
+    @Test fun lighterCyclesAutomaticOnOff() {
+        val m = model()
+        fun value() = m.page(Topic.LOOK).first { it.id == "lighter" }.value
+        assertEquals(null, HomeSettings.read(ctx).lighterChosen)
+        assertEquals("Automatic", value())            // nobody chose: the web decides
+        m.press("lighter")
+        assertTrue(HomeSettings.read(ctx).lighter)
+        assertEquals(true, stored().getBoolean("lighter"))
+        m.press("lighter")
+        assertEquals(false, HomeSettings.read(ctx).lighterChosen)
+        assertEquals(false, stored().getBoolean("lighter"))
+        m.press("lighter")
+        assertEquals(null, HomeSettings.read(ctx).lighterChosen)
+        assertFalse(stored().has("lighter"))          // back to Automatic, not a forced Off
+    }
+
     @Test fun shabbatToggles() {
         val m = model()
         assertEquals(Nav.Page(Topic.SHABBAT), m.press("shabbat"))   // the root topic
@@ -168,7 +184,7 @@ class SettingsModelTest {
 
     @Test fun pagesHaveTheirRows() {
         val m = model()
-        assertEquals(listOf("background", "quality", "clock"), m.page(Topic.LOOK).map { it.id })
+        assertEquals(listOf("background", "quality", "clock", "lighter"), m.page(Topic.LOOK).map { it.id })
         assertEquals(listOf("place", "units"), m.page(Topic.WEATHER).map { it.id })
         assertEquals(listOf("hidden", "howto"), m.page(Topic.APPS).map { it.id })
         assertEquals(listOf("wake", "updates", "updates_auto", "phone", "android", "help", "designs", "advanced", "version"), m.page(Topic.TV).map { it.id })

@@ -14,13 +14,23 @@ import android.content.ComponentCallbacks2
  * - While the home is in front (the RUNNING_* levels) nothing is dropped.
  */
 internal object HomeMemory {
+    /** Bumped on every trim so in-flight Poster/DockIcon loads do not put bitmaps back into a cleared cache. */
+    @Volatile var generation: Int = 0
+        private set
+
     fun trim(level: Int) {
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                generation++
                 Posters.trimTo(0)
                 DockIcons.clear()
             }
-            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> Posters.trimTo(Posters.BUDGET / 4)
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                generation++
+                Posters.trimTo(Posters.BUDGET / 4)
+            }
         }
     }
+
+    internal fun resetForTest() { generation = 0 }
 }

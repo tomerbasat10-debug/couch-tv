@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
@@ -42,6 +44,8 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     /** The last decoded still and what it was decoded from (silk id, or last.jpg's path and mtime). */
     private class Decoded(val key: Any, val bmp: Bitmap)
     @Volatile private var decoded: Decoded? = null
+    /** Bumped to cancel an in-flight fadeStill end-action (pause / cover). */
+    private var fadeGen = 0
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -51,6 +55,7 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         addView(dim, full())
         player.onFirstFrame = { fadeStill(); runCatching { onAerial?.invoke(player.currentLabel) } }
         player.onIdle = { stillBack(); runCatching { onAerial?.invoke(null) } }
+        player.onCover = { frame -> cover(frame) }
     }
 
     /** The place of the aerial now on screen, each time one starts; null when none is (the still, or silk). */
@@ -97,6 +102,8 @@ class BackgroundView(c: Context) : FrameLayout(c) {
      */
     fun pause() {
         paused = true
+        fadeGen++   // a fadeStill end-action must not wipe the still after we leave
+        still.animate().cancel()
         player.release()
         val silkNow = silk
         runCatching { AerialPlayer.frameExecutor.execute { runCatching { bitmapFor(stillSource(silkNow)) } } }
@@ -141,8 +148,40 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         return b
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Between aerials or on an error retry: [frame] is the end of the aerial just copied, shown as it is; without one,
+     * the still, decoded off the main thread (a 1080p JPEG costs a visible stutter there). A queued fade is stopped
+     * first so it cannot hide what covers.
+     */
+    private fun cover(frame: Bitmap?) {
+        fadeGen++
+        still.animate().cancel()
+        if (paused || silk) { frame?.recycle(); return }
+        if (frame != null) {
+            decoded = null
+            still.setImageBitmap(frame)
+            still.alpha = 1f
+            still.visibility = View.VISIBLE
+            stillSource = player.lastFrame()?.let { StillSource.Frame(it) } ?: stillSource
+            return
+        }
+        if (still.visibility == View.VISIBLE && still.alpha == 1f && still.drawable != null) return
+        val silkNow = silk
+        runCatching {
+            AerialPlayer.frameExecutor.execute {
+                runCatching { bitmapFor(stillSource(silkNow)) }
+                mainHandler.post { if (!paused && !player.showing) drawStill() }
+            }
+        }.onFailure { drawStill() }
+    }
+
     /** Playback gave up or has nothing to play: the still again, unless it is already fully on screen. */
     private fun stillBack() {
+        // A fade that started but has not ticked yet still reads alpha 1: stop it first, or it hides the still.
+        fadeGen++
+        still.animate().cancel()
         if (still.visibility == View.VISIBLE && still.alpha == 1f && still.drawable != null) return
         drawStill()
     }
@@ -154,6 +193,7 @@ class BackgroundView(c: Context) : FrameLayout(c) {
             src = chooseStill(null, today())
             bmp = bitmapFor(src)
         }
+        fadeGen++
         still.animate().cancel()
         if (bmp != null) still.setImageBitmap(bmp) else still.setImageDrawable(null)
         still.alpha = 1f
@@ -173,9 +213,10 @@ class BackgroundView(c: Context) : FrameLayout(c) {
 
     private fun fadeStill() {
         if (silk || paused || still.visibility != View.VISIBLE) return
+        val gen = ++fadeGen
         still.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
-            // Gone and dropped: a full-screen bitmap is several MB the home does not need under the video.
-            // pause() decodes the next one off the main thread.
+            // Dropped only while video still covers: pause/cover bumps fadeGen so a late end-action cannot wipe.
+            if (gen != fadeGen || paused || silk || !player.showing) return@withEndAction
             still.visibility = View.GONE
             still.setImageDrawable(null)
             decoded = null

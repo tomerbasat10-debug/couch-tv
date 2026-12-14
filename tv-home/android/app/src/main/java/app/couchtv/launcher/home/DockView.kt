@@ -43,11 +43,12 @@ internal object DockIcons {
     /** [done] runs on the main thread with the icon, or null (the tile then keeps its name on a plain tile). */
     fun load(c: Context, cache: HomeCache, pkg: String, done: (Bitmap?) -> Unit) {
         val app = c.applicationContext
+        val gen = HomeMemory.generation
         executor.execute {
             val b = runCatching {
                 cache.icon(pkg) ?: render(app, pkg)?.also { cache.putIcon(pkg, it) }
             }.getOrNull()
-            if (b != null) mem.put(pkg, b)
+            if (b != null && gen == HomeMemory.generation) mem.put(pkg, b)
             main.post { runCatching { done(b) } }
         }
     }
@@ -98,7 +99,9 @@ internal class OkPress(private val onLong: () -> Unit) {
  * Focus lifts it (scale 1.16, up 0.625rem) with the web's spring; the face leans one way on a press and settles
  * (the tvOS lean of commit c3ece5a). All with ViewPropertyAnimator, and nothing moves at rest.
  */
-internal class AppTile(c: Context, private val u: Float, val key: String, val label: String, kind: Kind) : FrameLayout(c) {
+internal class AppTile(c: Context, private val u: Float, val key: String, label: String, kind: Kind) : FrameLayout(c) {
+    var label: String = label
+        private set
     enum class Kind { APP, GEAR, MORE }
 
     private val size = (7f * u).toInt()
@@ -184,8 +187,15 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
         word?.visibility = View.GONE
     }
 
-    /** Applies the focus look; [animate] false snaps (first paint, tests). */
-    fun setFocusLook(on: Boolean, lift: Boolean = false, animate: Boolean = true) {
+    /** Gear/More after a language change: the tile is kept in byKey. */
+    fun relabel(s: String) {
+        if (s == label) return
+        label = s
+        name.text = s
+    }
+
+    /** Applies the focus look; [animate] false snaps (first paint, tests). [settled] drops elevation after idle. */
+    fun setFocusLook(on: Boolean, lift: Boolean = false, animate: Boolean = true, settled: Boolean = false) {
         focused = on
         lifted = lift
         image?.setColorFilter(if (on) null else DIM)
@@ -193,7 +203,7 @@ internal class AppTile(c: Context, private val u: Float, val key: String, val la
         word?.alpha = if (on) 1f else 0.82f
         val s = if (lift) 1.2f else if (on) 1.16f else 1f
         val ty = if (lift) -1.5f * u else if (on) -0.625f * u else 0f
-        elevation = if (on) 2f else 0f   // above its neighbours while it grows
+        elevation = if (on && !settled) 2f else 0f   // above neighbours while moving; quiet when settled
         if (!animate) {
             animate().cancel()
             scaleX = s; scaleY = s; translationY = ty
@@ -264,6 +274,7 @@ class DockView(
     internal var cache: HomeCache = HomeCache(File(c.cacheDir, "home"))
 
     private val maxDock = 10
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val panel = LinearLayout(c).apply {
         orientation = LinearLayout.HORIZONTAL
         layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -321,8 +332,12 @@ class DockView(
      * Shows the Dock for [apps] (HomeData.apps). The saved order and the hidden apps are read here (small JSON in
      * SharedPreferences) unless passed in; the first 10 untucked apps in order are the Dock.
      */
-    fun bind(apps: List<AppEntry>, saved: SavedOrder? = null, hidden: Set<String>? = null) {
+    /** Lighter home: quieter focus (no elevation beat). */
+    var lighter: Boolean = false
+
+    fun bind(apps: List<AppEntry>, saved: SavedOrder? = null, hidden: Set<String>? = null, lighter: Boolean? = null) {
         runCatching {
+            if (lighter != null) this.lighter = lighter
             this.apps = apps.filter { it.pkg != SETTINGS }   // the gear tile is Settings, as in the web
             val so = saved ?: DockPrefs.readOrder(context)
             val hid = hidden ?: HomeSettings.read(context).hidden
@@ -337,8 +352,11 @@ class DockView(
     private fun tileFor(a: AppEntry): AppTile = byKey[a.pkg]?.takeIf { it.label == a.label } ?: AppTile(context, u, a.pkg, a.label, AppTile.Kind.APP).also { byKey[a.pkg] = it }
 
     private fun render() {
+        // Language can change under us: rebuild gear/More labels (tiles are getOrPut once).
         val gear = byKey.getOrPut(SETTINGS) { AppTile(context, u, SETTINGS, context.getString(R.string.dock_settings), AppTile.Kind.GEAR) }
+            .also { it.relabel(context.getString(R.string.dock_settings)) }
         val more = byKey.getOrPut(MORE) { AppTile(context, u, MORE, context.getString(R.string.dock_more), AppTile.Kind.MORE) }
+            .also { it.relabel(context.getString(R.string.dock_more)) }
         val list = all.take(line).map { tileFor(it) } + gear + more
         panel.removeAllViews()
         val gap = (1.625f * u).toInt()
@@ -361,18 +379,39 @@ class DockView(
 
     private fun paint(animate: Boolean) {
         val on = grid == null && hasFocus()
-        tiles.forEachIndexed { i, t -> t.setFocusLook(on && i == focusIndex, on && t.key == lifting && i == focusIndex, animate) }
+        tiles.forEachIndexed { i, t ->
+            t.setFocusLook(on && i == focusIndex, on && t.key == lifting && i == focusIndex, animate && !lighter, settled = lighter)
+        }
+        if (!lighter) armSettle()
+    }
+
+    /** Idle after focus moves: drop elevation on the hero tile so the Dock is quiet (web html.settled). */
+    private val settle = Runnable {
+        if (grid != null || lifting != null) return@Runnable
+        tiles.getOrNull(focusIndex)?.setFocusLook(hasFocus(), lift = false, animate = true, settled = true)
+    }
+
+    private fun armSettle() {
+        mainHandler.removeCallbacks(settle)
+        if (grid == null && lifting == null) mainHandler.postDelayed(settle, SETTLE_MS)
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) mainHandler.removeCallbacks(settle)
         paint(true)
     }
 
     private fun focusTo(i: Int, dx: Int) {
         if (i == focusIndex || i !in tiles.indices) return
+        val prev = focusIndex
         focusIndex = i
-        paint(true)
+        // Only the leaving and arriving tiles animate — not the whole row.
+        val on = grid == null && hasFocus()
+        val anim = !lighter
+        tiles.getOrNull(prev)?.setFocusLook(false, false, anim, settled = lighter)
+        tiles[i].setFocusLook(on, on && tiles[i].key == lifting, anim, settled = lighter)
+        if (!lighter) armSettle()
         tiles[i].nudge(dx, 0)
         runCatching { onFocus(focusedKey) }
     }
@@ -552,11 +591,19 @@ class DockView(
         runCatching { onMore?.invoke(false) }
     }
 
+    /** Settings / Home: close the hold-OK menu and drop a lift without rebuilding the Dock. */
+    internal fun closeMenu() {
+        if (menu.isShowing) menu.close()
+        if (lifting != null) dropLift()
+    }
+
     companion object {
         /** The Settings tile's package, as in the web. */
         const val SETTINGS = "com.android.tv.settings"
         /** [onFocus] key of the More tile. */
         const val MORE = "more"
+        /** After this idle, elevation drops (web html.settled ≈ 6 s). */
+        private const val SETTLE_MS = 6_000L
         private val HANDLED = setOf(
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP,
         )

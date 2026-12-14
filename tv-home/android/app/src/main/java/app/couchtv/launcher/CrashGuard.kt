@@ -16,6 +16,9 @@ import android.util.Log
  * A start that never settled is struck off again when Android says its process was killed rather than crashed
  * (Android 11+, ApplicationExitInfo: the memory killer, a force-stop): on a 2 GB TV the memory killer ends the home
  * behind an app all the time, and that must never hand the screen to the TV's own home (issue #6).
+ * Below Android 11 there are no exit reasons to tell the two apart, so there unsettled starts count only when they
+ * follow each other within QUICK_MS: a crash loop restarts the home within seconds, a memory kill behind an app
+ * waits for the next Home press.
  *
  * Two of either within a few minutes and couch-tv stands aside: the home opens the TV's own home
  * screen instead of itself, and the Home button watch stops bringing couch-tv back, until the
@@ -38,6 +41,7 @@ object CrashGuard {
     private const val ASIDE_MS = 5 * 60_000L       // ... and couch-tv stands aside this long after the last
     const val SETTLE_MS = 20_000L                  // a start that runs this long counts as healthy
     private const val LIMIT = 2
+    private const val QUICK_MS = 60_000L           // below Android 11: unsettled starts this close are a crash loop
     /** How long the web home stands in after the native home crashed twice (or until the next boot). */
     const val NATIVE_OFF_MS = 6 * 60 * 60_000L
     private const val HOME_PKG = "app.couchtv.launcher.home."
@@ -144,9 +148,13 @@ object CrashGuard {
     fun standingAside(c: Context): Boolean = runCatching {
         forgetKills(c)
         val now = System.currentTimeMillis()
+        // Below Android 11 a memory kill cannot be told from a crash (no exit reasons): there only unsettled starts
+        // that follow each other fast count, which a crash loop does and memory kills behind an app do not.
+        val noReasons = android.os.Build.VERSION.SDK_INT < 30
         listOf("crashes", "starts").any { key ->
-            val recent = times(prefs(c).getString(key, "")).filter { it <= now && now - it < WINDOW_MS + ASIDE_MS }
-            val burst = recent.filter { t -> recent.count { kotlin.math.abs(it - t) < WINDOW_MS } >= LIMIT }
+            val w = if (key == "starts" && noReasons) QUICK_MS else WINDOW_MS
+            val recent = times(prefs(c).getString(key, "")).filter { it <= now && now - it < w + ASIDE_MS }
+            val burst = recent.filter { t -> recent.count { kotlin.math.abs(it - t) < w } >= LIMIT }
             burst.size >= LIMIT && now - (burst.maxOrNull() ?: 0L) < ASIDE_MS
         }
     }.getOrDefault(false)
@@ -191,7 +199,8 @@ object CrashGuard {
     /** A crash, a native crash, an ANR, a failed start, or an end Android could not name: these count. */
     internal fun crashLike(e: Exit): Boolean = e.reason in CRASH_LIKE
 
-    // ApplicationExitInfo: REASON_UNKNOWN 0, REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7
+    // ApplicationExitInfo: REASON_UNKNOWN 0, REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7.
+    // Unknown stays in: some builds report a native or WebView start crash that way, and missing a crash loop is worse.
     private val CRASH_LIKE = setOf(0, 4, 5, 6, 7)
 
     /**

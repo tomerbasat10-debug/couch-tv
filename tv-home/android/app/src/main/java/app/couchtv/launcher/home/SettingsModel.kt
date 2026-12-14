@@ -96,6 +96,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
                 Row("quality", Kind.TOGGLE, s(R.string.set_quality), s(if (h.aerials4k) R.string.set_quality_4k else R.string.set_quality_1080))
                     .takeIf { shown(h.background) == Background.AERIALS },
                 Row("clock", Kind.TOGGLE, s(R.string.set_clock), s(if (h.clock24) R.string.set_clock_24 else R.string.set_clock_12)),
+                Row("lighter", Kind.TOGGLE, s(R.string.set_lighter), h.lighterChosen?.let { onOff(it) } ?: s(R.string.set_auto)),
             )
             Topic.WEATHER -> listOf(
                 Row("place", Kind.LINK, s(R.string.set_place), placeName(h)),
@@ -163,6 +164,8 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             "background", "hidden" -> Nav.Sub(rowId)
             "clock" -> write("clock", if (h.clock24) "12h" else "24h")
             "quality" -> write("aerial_4k", !h.aerials4k)
+            // Automatic (the web decides) -> On -> Off -> Automatic: a press never silently drops the web's own choice
+            "lighter" -> write("lighter", when (h.lighterChosen) { null -> true; true -> false; false -> null })
             "units" -> write("wx_unit", if (h.fahrenheit) "c" else "f")
             "shabbat_mode" -> write("shabbat", !h.shabbat)
             "shabbat_look" -> write("shabbat_look", !h.shabbatLook)

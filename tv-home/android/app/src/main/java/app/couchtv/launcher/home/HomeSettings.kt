@@ -29,6 +29,10 @@ data class HomeSettings(
     val fahrenheit: Boolean = false,
     /** ST.aerial_4k: the aerials in 4K HEVC rather than 1080p H.264 (more memory on the box; off unless chosen). */
     val aerials4k: Boolean = false,
+    /** ST.lighter / home.lighter: quieter Dock (no elevation beat); matches the web's Lighter home flag. */
+    val lighter: Boolean = false,
+    /** The Lighter choice made, or null: nobody chose, and the web decides by itself (low end TV). */
+    val lighterChosen: Boolean? = null,
 ) {
     companion object {
         val DEFAULT = HomeSettings(
@@ -117,6 +121,8 @@ data class HomeSettings(
                 weather = weather,
                 fahrenheit = (nonEmpty(st, "wx_unit") ?: nonEmpty(home, "wx_unit")) == "f",
                 aerials4k = bool(st, "aerial_4k") == true,
+                lighter = (bool(st, "lighter") ?: (home.opt("lighter") as? Boolean)) == true,
+                lighterChosen = bool(st, "lighter") ?: (home.opt("lighter") as? Boolean),
             )
         }.getOrDefault(DEFAULT)
 

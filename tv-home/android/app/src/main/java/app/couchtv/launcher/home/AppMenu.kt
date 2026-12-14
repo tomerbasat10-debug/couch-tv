@@ -82,6 +82,8 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
     var onPick: ((Act) -> Unit)? = null
     var onClose: (() -> Unit)? = null
     val isShowing: Boolean get() = visibility == View.VISIBLE
+    /** OK was pressed down while shown: ignore an UP that belongs to the hold that opened the menu. */
+    private var armed = false
 
     init {
         visibility = View.GONE
@@ -117,8 +119,8 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
         }
     }
 
-    fun show() { index = 0; paint(); visibility = View.VISIBLE }
-    fun hide() { visibility = View.GONE }
+    fun show() { index = 0; armed = false; paint(); visibility = View.VISIBLE }
+    fun hide() { visibility = View.GONE; armed = false }
 
     /** Width and height this menu needs, for placing it before it is laid out. */
     fun wantedWidth() = (20f * u).toInt()
@@ -130,11 +132,14 @@ class AppMenu(c: Context, private val u: Float) : FrameLayout(c) {
             when (e.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> { if (index > 0) { index--; paint() } }
                 KeyEvent.KEYCODE_DPAD_DOWN -> { if (index < acts.size - 1) { index++; paint() } }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> armed = true
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> close()
             }
         } else if (e.action == KeyEvent.ACTION_UP) {
             when (e.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (!armed) return true
+                    armed = false
                     val a = acts[index]
                     close()
                     runCatching { onPick?.invoke(a) }
