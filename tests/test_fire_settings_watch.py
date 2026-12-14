@@ -22,7 +22,7 @@ class FireSettingsWatch(unittest.TestCase):
         self.assertIn("FireWatch.amazonSettings(packageManager) ?: Intent(Settings.ACTION_SETTINGS)", MAIN)
 
     def test_settings_tile_package_goes_by_name_on_fire(self):
-        body = MAIN.split("private fun launchPackage", 1)[1].split("val i =", 1)[0]
+        body = MAIN.split("fun launchPackage", 1)[1].split("val i =", 1)[0]
         self.assertIn('"com.android.tv.settings"', body)
         self.assertIn("AMAZON_SETTINGS_PKG", body)
         self.assertIn("startSettings", body)

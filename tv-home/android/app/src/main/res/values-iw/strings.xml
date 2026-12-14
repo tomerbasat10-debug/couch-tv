@@ -59,6 +59,7 @@
     <string name="set_quality">איכות הסרטונים</string>
     <string name="set_quality_1080">1080p</string>
     <string name="set_quality_4k">4K, יותר זיכרון</string>
+    <string name="set_lighter">ממשק קל ומהיר</string>
     <string name="set_update_install">עדכון לגרסה %1$s</string>
     <string name="set_update_checking">בודק…</string>
     <string name="set_update_downloading">מוריד %1$d%%</string>

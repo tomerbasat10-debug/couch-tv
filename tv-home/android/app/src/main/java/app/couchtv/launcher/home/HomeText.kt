@@ -73,10 +73,12 @@ internal object Posters {
     fun load(c: Context, url: String, maxPx: Int, cache: Boolean = true, onTop: Boolean = false, live: () -> Boolean = { true }, done: (Bitmap?) -> Unit) {
         if (cache) mem.get(url)?.let { if (live()) done(it); return }
         val app = c.applicationContext
+        val gen = HomeMemory.generation
         (if (onTop) topExecutor else executor).execute {
             if (!live()) return@execute
             val b = runCatching { fetch(app, url, maxPx, live) }.getOrNull()
-            if (b != null && cache) mem.put(url, b)
+            // A trim that ran while we decoded must not be undone by putting this bitmap back.
+            if (b != null && cache && gen == HomeMemory.generation) mem.put(url, b)
             main.post { if (live()) runCatching { done(b) } }
         }
     }

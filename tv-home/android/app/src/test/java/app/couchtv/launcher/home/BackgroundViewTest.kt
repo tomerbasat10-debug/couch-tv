@@ -160,10 +160,9 @@ class BackgroundViewTest {
         AerialPlayer.executor = Executor { }   // picks never answer, so only the error count decides
         bg.show(HomeSettings.DEFAULT)
         firstFrame(bg)
-        repeat(3) { bg.player.listener.onPlayerError(error) }
-        idle()
-        assertEquals(View.GONE, bg.still.visibility)   // still trying
-        bg.player.listener.onPlayerError(error)          // the fourth in a row: give up
+        // Each retry covers with the still (no black gap while Exo rebuilds).
+        repeat(3) { bg.player.listener.onPlayerError(error); idle(); assertStillShown(bg) }
+        bg.player.listener.onPlayerError(error)          // the fourth in a row: give up (onIdle)
         idle()
         assertStillShown(bg)
         // a minute later it looks again (here: offline, nothing cached, so the still stays)
@@ -196,5 +195,41 @@ class BackgroundViewTest {
         bg.pause()
         bg.resume()
         assertTrue((bg.still.drawable as android.graphics.drawable.BitmapDrawable).bitmap === first)
+    }
+
+    /** Between aerials Exo clears the surface; the still must cover until the next first frame. */
+    @Test fun betweenAerialsShowsTheStillAgain() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }   // next pick never answers: gap stays covered
+        bg.show(HomeSettings.DEFAULT)
+        firstFrame(bg)
+        bg.player.listener.onPlaybackStateChanged(androidx.media3.common.Player.STATE_ENDED)
+        idle()
+        assertStillShown(bg)
+    }
+
+    /** Error retries used to leave the still GONE and show black until the fourth error. */
+    @Test fun errorRetryCoversWithTheStill() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }
+        bg.show(HomeSettings.DEFAULT)
+        firstFrame(bg)
+        bg.player.listener.onPlayerError(error)
+        idle()
+        assertStillShown(bg)
+    }
+
+    /** pause() mid-fade must not let the fade end-action wipe the still after return. */
+    @Test fun pauseCancelsFadeStillEndAction() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }
+        bg.show(HomeSettings.DEFAULT)
+        bg.player.listener.onRenderedFirstFrame()   // fade starts; do not idle the full fade
+        idle(50)
+        bg.pause()
+        idle(BackgroundView.FADE_MS + 200)
+        // after pause the player is gone; resume draws the still
+        bg.resume()
+        assertStillShown(bg)
     }
 }

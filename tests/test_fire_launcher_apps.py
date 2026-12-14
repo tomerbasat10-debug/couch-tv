@@ -42,15 +42,15 @@ class FireLauncherAppsTests(unittest.TestCase):
             )
 
     def test_tv_home_queries_known_and_ordered_launcher_apps(self):
-        """tv-home appList() queries LEANBACK_LAUNCHER, known Fire apps, and saved order packages."""
+        """tv-home HomeData.buildAppList queries LEANBACK_LAUNCHER, known Fire apps, and saved order."""
         main_kt = (TV_HOME_SRC / "java/app/couchtv/launcher/MainActivity.kt").read_text(encoding="utf-8")
-        # appList() hands out the cached list; buildAppList(), right after it, does the reading
-        app_list = main_kt.split("private fun appList()", 1)[1].split("private fun warmApps()", 1)[0]
-        self.assertIn("CATEGORY_LEANBACK_LAUNCHER", app_list)
-        self.assertIn("com.amazon.venezia", app_list)
-        self.assertIn("com.audible.application.firetv", app_list)
-        self.assertIn("CATEGORY_LAUNCHER", app_list)
-        self.assertIn("tvhome.order.tv", app_list)
+        self.assertIn("HomeData.appList(this)", main_kt)
+        home_data = (TV_HOME_SRC / "java/app/couchtv/launcher/home/HomeData.kt").read_text(encoding="utf-8")
+        self.assertIn("CATEGORY_LEANBACK_LAUNCHER", home_data)
+        self.assertIn("com.amazon.venezia", home_data)
+        self.assertIn("com.audible.application.firetv", home_data)
+        self.assertIn("CATEGORY_LAUNCHER", home_data)
+        self.assertIn("tvhome.order.tv", home_data)
 
     def test_on_tv_queries_known_and_ordered_launcher_apps(self):
         """on-tv Tv.kt queries LEANBACK_LAUNCHER, known Fire apps, and saved order packages."""

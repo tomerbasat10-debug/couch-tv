@@ -76,14 +76,15 @@ class CrashGuardExitTest {
         assertTrue(CrashGuard.standingAside(c))
     }
 
-    @Test fun anUnknownEndStillCounts() {
+    @Test fun anUnknownEndIsNotTreatedAsACrash() {
         twoUnsettledStarts(ApplicationExitInfo.REASON_UNKNOWN)
-        assertTrue(CrashGuard.standingAside(c))
+        assertFalse(CrashGuard.standingAside(c))
     }
 
-    @Test fun noRecordAtAllStillCounts() {
+    @Test fun noExitRecordOnApi30StillCountsStarts() {
+        // API 30+ with an empty exit list (nothing recorded yet): unsettled starts still stand aside.
         twoUnsettledStarts(ApplicationExitInfo.REASON_LOW_MEMORY)
-        exitList = emptyList()   // below Android 11, or nothing recorded
+        exitList = emptyList()
         assertTrue(CrashGuard.standingAside(c))
     }
 

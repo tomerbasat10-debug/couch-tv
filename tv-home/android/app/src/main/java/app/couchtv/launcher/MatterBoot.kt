@@ -17,12 +17,15 @@ internal object MatterBoot {
         if (File(c.filesDir, "matter/nodes.json").isFile) ensure(c)
     }
 
-    /** Installs the resolver (before the first Matter call) and loads the saved devices, once. */
+    /** Installs the resolver (before the first Matter call) and loads the saved devices, once on success. */
     @Synchronized fun ensure(c: Context) {
         if (started) return
-        started = true
-        runCatching { dev.couchtv.ontv.matter.DiscoveryChipResolver.install(c) }
-        runCatching { dev.couchtv.ontv.matter.Matter.init(c) }
+        val ok = runCatching {
+            dev.couchtv.ontv.matter.DiscoveryChipResolver.install(c)
+            dev.couchtv.ontv.matter.Matter.init(c)
+        }.isSuccess
+        // Only latch after init succeeds so a failed first try can be retried later.
+        if (ok) started = true
     }
 
     internal fun resetForTest() { started = false }

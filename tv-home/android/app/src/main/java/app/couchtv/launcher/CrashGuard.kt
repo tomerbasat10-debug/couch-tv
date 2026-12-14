@@ -144,7 +144,10 @@ object CrashGuard {
     fun standingAside(c: Context): Boolean = runCatching {
         forgetKills(c)
         val now = System.currentTimeMillis()
-        listOf("crashes", "starts").any { key ->
+        // "starts" only when we can tell LMK/force-stop from a crash (API 30+ exit reasons). Below that,
+        // unsettled starts would false-trigger stand-aside after every low-memory kill.
+        val keys = if (android.os.Build.VERSION.SDK_INT >= 30) listOf("crashes", "starts") else listOf("crashes")
+        keys.any { key ->
             val recent = times(prefs(c).getString(key, "")).filter { it <= now && now - it < WINDOW_MS + ASIDE_MS }
             val burst = recent.filter { t -> recent.count { kotlin.math.abs(it - t) < WINDOW_MS } >= LIMIT }
             burst.size >= LIMIT && now - (burst.maxOrNull() ?: 0L) < ASIDE_MS
@@ -188,11 +191,11 @@ object CrashGuard {
     }
     internal var exits: (Context) -> List<Exit> = realExits
 
-    /** A crash, a native crash, an ANR, a failed start, or an end Android could not name: these count. */
+    /** A crash, a native crash, an ANR, or a failed start: these count. REASON_UNKNOWN is not (often LMK-shaped). */
     internal fun crashLike(e: Exit): Boolean = e.reason in CRASH_LIKE
 
-    // ApplicationExitInfo: REASON_UNKNOWN 0, REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7
-    private val CRASH_LIKE = setOf(0, 4, 5, 6, 7)
+    // ApplicationExitInfo: REASON_CRASH 4, REASON_CRASH_NATIVE 5, REASON_ANR 6, REASON_INITIALIZATION_FAILURE 7
+    private val CRASH_LIKE = setOf(4, 5, 6, 7)
 
     /**
      * Strikes off the unsettled start of each process that Android says was killed, not crashed: for every end of the

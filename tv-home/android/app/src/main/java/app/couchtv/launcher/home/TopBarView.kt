@@ -161,11 +161,14 @@ class TopBarView(
                 }
             }.distinct()
 
+            // Weather/update-dot refreshes must not dump people-list focus; keep the prior entry when still present.
+            val keepKey = entries.getOrNull(focusIndex)?.let { it.kind to it.key }
+            val listOpen = pop.visibility == View.VISIBLE
+
             val list = ArrayList<Entry>()
             left.removeAllViews()
             pop.removeAllViews()
             listRows = emptyList()
-            closeList()
             when {
                 names.size == 2 -> list += pill(names, txt)
                 names.size >= 3 -> list += head(txt)
@@ -177,7 +180,11 @@ class TopBarView(
                 quickRow.addView(e.view, LinearLayout.LayoutParams((5.5f * u).toInt(), (5.5f * u).toInt()).apply { if (quickRow.childCount > 0) marginStart = (0.75f * u).toInt() })
             }
             entries = list
-            focusIndex = list.indexOfFirst { it.kind == Kind.PERSON && it.key == current }.takeIf { it >= 0 } ?: 0
+            val restored = keepKey?.let { (k, key) -> list.indexOfFirst { it.kind == k && it.key == key } }?.takeIf { it >= 0 }
+            focusIndex = restored
+                ?: list.indexOfFirst { it.kind == Kind.PERSON && it.key == current }.takeIf { it >= 0 }
+                ?: 0
+            if (!listOpen) closeList()
 
             weatherBox.visibility = if (weather == null) View.GONE else View.VISIBLE
             if (weather != null) {

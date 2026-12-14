@@ -63,6 +63,7 @@
     <string name="set_quality">Video quality</string>
     <string name="set_quality_1080">1080p</string>
     <string name="set_quality_4k">4K, uses more memory</string>
+    <string name="set_lighter">Lighter home</string>
     <string name="set_update_install">Update to %1$s</string>
     <string name="set_update_checking">Checking…</string>
     <string name="set_update_downloading">Downloading %1$d%%</string>

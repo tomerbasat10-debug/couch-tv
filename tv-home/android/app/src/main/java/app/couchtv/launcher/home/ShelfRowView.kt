@@ -111,6 +111,8 @@ class ShelfRowView(
 
     private val scroll = HorizontalScrollView(c).apply {
         isHorizontalScrollBarEnabled = false
+        isFocusable = false
+        isFocusableInTouchMode = false
         clipChildren = false
         clipToPadding = false
         overScrollMode = View.OVER_SCROLL_NEVER
