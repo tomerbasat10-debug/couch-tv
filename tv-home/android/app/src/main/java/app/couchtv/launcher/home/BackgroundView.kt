@@ -64,6 +64,7 @@ class BackgroundView(c: Context) : FrameLayout(c) {
      */
     fun showStill(s: HomeSettings) {
         settings = s
+        player.uhd = s.aerials4k
         paused = true
         surface.visibility = if (silk) View.GONE else View.VISIBLE
         drawStill()
@@ -72,7 +73,11 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     /** Applies the settings: silk shows a silk still and never streams; aerials draw the still, then play. */
     fun show(s: HomeSettings) {
         val changed = settings?.background != s.background
+        // Video quality changed: the aerial on screen is the other copy, so start again with the new one.
+        val quality = settings != null && settings?.aerials4k != s.aerials4k
         settings = s
+        player.uhd = s.aerials4k
+        if (quality && !silk) player.release()
         // Over live video the still stays hidden: start() below does nothing then, so nothing would fade it out.
         if (changed || !player.showing) drawStill()
         if (silk) {
@@ -157,11 +162,12 @@ class BackgroundView(c: Context) : FrameLayout(c) {
     }
 
     private fun decode(src: StillSource): Bitmap? = runCatching {
-        // ARGB_8888: the silk scenes are soft gradients, and RGB_565 bands them
-        val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inScaled = false }
+        // The silk scenes are soft gradients, and RGB_565 bands them: ARGB_8888. A saved aerial frame (1920x1080,
+        // decoded on the main thread on every return) is a photo: RGB_565, half the memory and quicker to decode.
+        fun opts(c: Bitmap.Config) = BitmapFactory.Options().apply { inPreferredConfig = c; inScaled = false }
         when (src) {
-            is StillSource.Frame -> BitmapFactory.decodeFile(src.file.path, o)
-            is StillSource.Silk -> BitmapFactory.decodeResource(resources, src.res, o)
+            is StillSource.Frame -> BitmapFactory.decodeFile(src.file.path, opts(Bitmap.Config.RGB_565))
+            is StillSource.Silk -> BitmapFactory.decodeResource(resources, src.res, opts(Bitmap.Config.ARGB_8888))
         }
     }.getOrNull()
 

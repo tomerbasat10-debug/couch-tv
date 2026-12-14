@@ -234,9 +234,10 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         refreshes++
         val first = !firstDone
         firstDone = true
-        val before = settings.background
+        val before = settings
         settings = HomeSettings.read(a)
-        if (settings.background != before) runCatching { background.show(settings) }
+        // the background or the video quality changed (Home settings, Look): the background takes the new settings
+        if (settings.background != before.background || settings.aerials4k != before.aerials4k) runCatching { background.show(settings) }
         if (first && resumed && !covered && !warm) background.resume()
         bindAll(System.currentTimeMillis())
         loadRemote()

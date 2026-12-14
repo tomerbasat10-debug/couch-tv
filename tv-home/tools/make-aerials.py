@@ -2,9 +2,10 @@
 """Builds tv-home/android/app/src/main/assets/aerials.json, the catalogue of Apple TV aerial videos
 the native home plays behind its clock.
 
-The catalogue is addresses only: [{"id", "label", "category", "url"}], sorted by id, 1080p H.264 SDR
-(url-1080-H264) entries only. No video or image is ever stored in this repository; the TV streams
-each file from Apple when it plays.
+The catalogue is addresses only: [{"id", "label", "category", "url", "url4k"}], sorted by id, entries with
+a 1080p H.264 SDR file (url-1080-H264) only; "url4k" is the same shot in 4K HEVC SDR (url-4K-SDR), when
+Apple has one, for TVs whose owner picks 4K in Home settings. No video or image is ever stored in this
+repository; the TV streams each file from Apple when it plays.
 
   make-aerials.py --from entries.json     read a local entries.json (Apple's format)
   make-aerials.py                         download Apple's latest resources-*.tar (17, 16, then 15)
@@ -89,7 +90,10 @@ def build(entries, strings=None):
             continue
         seen.add(aid)
         label = strings.get(a.get("localizedNameKey")) or a.get("accessibilityLabel") or aid
-        out.append({"id": aid, "label": label.strip(), "category": category_of(a, cat_names), "url": url})
+        e = {"id": aid, "label": label.strip(), "category": category_of(a, cat_names), "url": url}
+        if a.get("url-4K-SDR"):
+            e["url4k"] = a["url-4K-SDR"]
+        out.append(e)
     out.sort(key=lambda e: e["id"])
     return out
 

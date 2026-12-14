@@ -56,6 +56,9 @@
     <string name="set_people_edit">עריכה מהטלפון</string>
     <string name="set_wake">לפתוח את Couch TV כשהטלוויזיה נדלקת</string>
     <string name="set_updates">בדיקת עדכונים</string>
+    <string name="set_quality">איכות הסרטונים</string>
+    <string name="set_quality_1080">1080p</string>
+    <string name="set_quality_4k">4K, יותר זיכרון</string>
     <string name="set_update_install">עדכון לגרסה %1$s</string>
     <string name="set_update_checking">בודק…</string>
     <string name="set_update_downloading">מוריד %1$d%%</string>

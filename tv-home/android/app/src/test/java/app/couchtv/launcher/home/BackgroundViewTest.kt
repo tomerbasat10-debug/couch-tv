@@ -52,6 +52,24 @@ class BackgroundViewTest {
         assertEquals(0, asked)
     }
 
+    /** Home settings, Look, Video quality: 4K looks for the 4K copies, and switching back goes back to 1080p at once. */
+    @Test fun videoQualityPicksTheCopyToPlay() {
+        val probed = mutableListOf<String>()
+        AerialPlayer.cachedProbe = { _, x -> probed.add(x.url); false }
+        val list = AerialCatalogue.load(ctx)
+        val k4 = list.mapNotNull { it.url4k }.toSet()
+        val hd = list.map { it.url }.toSet()
+        val bg = BackgroundView(ctx)
+        bg.show(HomeSettings.DEFAULT.copy(aerials4k = true))
+        bg.resume()
+        assertTrue(probed.isNotEmpty())
+        assertTrue(probed.first(), probed.all { it in k4 })
+        probed.clear()
+        bg.show(HomeSettings.DEFAULT.copy(aerials4k = false))
+        assertTrue(probed.isNotEmpty())
+        assertTrue(probed.first(), probed.all { it in hd })
+    }
+
     private fun assertStillShown(bg: BackgroundView) {
         assertEquals(View.VISIBLE, bg.still.visibility)
         assertEquals(1f, bg.still.alpha, 0f)

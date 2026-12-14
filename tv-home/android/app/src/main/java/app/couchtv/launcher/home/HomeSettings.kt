@@ -27,6 +27,8 @@ data class HomeSettings(
     val weather: Place?,
     /** app.js WX_F: ST.wx_unit, else config home.wx_unit, is "f". */
     val fahrenheit: Boolean = false,
+    /** ST.aerial_4k: the aerials in 4K HEVC rather than 1080p H.264 (more memory on the box; off unless chosen). */
+    val aerials4k: Boolean = false,
 ) {
     companion object {
         val DEFAULT = HomeSettings(
@@ -114,6 +116,7 @@ data class HomeSettings(
                 language = nonEmpty(st, "lang") ?: nonEmpty(home, "language"),
                 weather = weather,
                 fahrenheit = (nonEmpty(st, "wx_unit") ?: nonEmpty(home, "wx_unit")) == "f",
+                aerials4k = bool(st, "aerial_4k") == true,
             )
         }.getOrDefault(DEFAULT)
 

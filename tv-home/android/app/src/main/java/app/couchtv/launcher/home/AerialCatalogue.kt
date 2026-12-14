@@ -7,8 +7,17 @@ import java.util.Calendar
 import java.util.TimeZone
 import kotlin.random.Random
 
-/** One Apple TV aerial: a 1080p H.264 file on sylvan.apple.com (assets/aerials.json). Labels repeat; ids do not. */
-data class Aerial(val id: String, val label: String, val category: String, val url: String)
+/**
+ * One Apple TV aerial on sylvan.apple.com (assets/aerials.json): [url] a 1080p H.264 file, [url4k] the same shot in
+ * 4K HEVC when Apple has one. Labels repeat; ids do not.
+ */
+data class Aerial(val id: String, val label: String, val category: String, val url: String, val url4k: String? = null) {
+    /** The cache's name for this file: the id and the file's own name, so a 1080p and a 4K copy never share bytes. */
+    val cacheKey: String get() = id + "/" + url.substringAfterLast('/')
+
+    /** The copy to play: the 4K one when [uhd] (Home settings, Look, Video quality) and there is one. */
+    fun at(uhd: Boolean): Aerial = if (uhd && url4k != null) copy(url = url4k) else this
+}
 
 /** The bundled list of aerials and the rule for which one plays next. */
 object AerialCatalogue {
@@ -19,7 +28,10 @@ object AerialCatalogue {
         parse(c.applicationContext.assets.open("aerials.json").bufferedReader().use { it.readText() })
     }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) loaded = it }
 
-    /** The catalogue JSON (an array of {id, label, category, url}); entries missing a field, or not https, are skipped. */
+    /**
+     * The catalogue JSON (an array of {id, label, category, url, url4k?}); entries missing a field, or not https, are
+     * skipped, and a url4k that is not https is left out.
+     */
     fun parse(json: String): List<Aerial> = runCatching {
         val a = JSONArray(json)
         (0 until a.length()).mapNotNull { i ->
@@ -27,7 +39,8 @@ object AerialCatalogue {
             fun s(k: String) = (o.opt(k) as? String)?.takeIf { it.isNotBlank() }
             val id = s("id") ?: return@mapNotNull null
             val url = s("url")?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
-            Aerial(id, s("label") ?: return@mapNotNull null, s("category") ?: return@mapNotNull null, url)
+            Aerial(id, s("label") ?: return@mapNotNull null, s("category") ?: return@mapNotNull null, url,
+                s("url4k")?.takeIf { it.startsWith("https://") })
         }.distinctBy { it.id }
     }.getOrDefault(emptyList())
 

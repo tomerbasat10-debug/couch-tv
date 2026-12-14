@@ -118,6 +118,7 @@ class SettingsPanelTest {
     @Test fun heldOkActsOnce() {
         val p = panel()
         press(p, KeyEvent.KEYCODE_DPAD_CENTER)          // Look
+        press(p, KeyEvent.KEYCODE_DPAD_DOWN)            // Video quality
         press(p, KeyEvent.KEYCODE_DPAD_DOWN)            // Clock
         assertEquals("clock", p.focusedId)
         val before = HomeSettings.read(ctx).clock24

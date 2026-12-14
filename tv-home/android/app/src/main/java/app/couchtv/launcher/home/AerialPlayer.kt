@@ -55,7 +55,7 @@ internal object AerialCache {
         SimpleCache(dir, LeastRecentlyUsedCacheEvictor(AerialPolicy.cacheBytes(free, held)), StandaloneDatabaseProvider(app)).also { cache = it }
     }
 
-    /** True only when the whole file of aerial [id] (its cache key) is on disk. */
+    /** True only when the whole file of an aerial (its [Aerial.cacheKey]) is on disk. */
     fun isFullyCached(c: Context, id: String): Boolean = runCatching {
         val cache = get(c)
         val len = ContentMetadata.getContentLength(cache.getContentMetadata(id))
@@ -79,7 +79,7 @@ internal object AerialCache {
  * Plays aerials into [surface], one after another (REPEAT_MODE_OFF; the next one is chosen at STATE_ENDED),
  * video only, no audio decoder. [stop] pauses and keeps the decoder; [release] frees it (call it while an app
  * is in front), and [start] after it builds a new player. Choosing what to play (network check, cache lookups)
- * runs off the main thread. While playing, the picture is saved every 60 s and on [stop] as a 960x540 JPEG
+ * runs off the main thread. While playing, the picture is saved every 60 s and on [stop] as a 1920x1080 JPEG
  * (cacheDir/home/last.jpg), which [lastFrame] returns for the still the home draws first.
  */
 @OptIn(markerClass = [UnstableApi::class])
@@ -94,6 +94,9 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private var framed = false   // a frame of the current player is on the surface, so a copy is not black
     private var errors = 0
     private var idle = false     // gave up, or nothing to play: the still is back, and the tick looks again each minute
+
+    /** Play the 4K copies (Home settings, Look, Video quality); from the next aerial on. */
+    @Volatile var uhd: Boolean = false
 
     /** When a key was last pressed (epoch ms); after 15 minutes without one only cached aerials play. */
     @Volatile var lastKey: Long = System.currentTimeMillis()
@@ -191,12 +194,12 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
     private fun chooseNext(g: Int) {
         executor.execute {
             val pick = runCatching {
-                val list = AerialCatalogue.load(app)
+                val list = AerialCatalogue.load(app).map { it.at(uhd) }
                 val stream = online(app) && AerialPolicy.mayStream(System.currentTimeMillis(), lastKey)
                 val probe = cachedProbe
                 val recent = recent(app)
                 val a = AerialCatalogue.pick(list, recent, Random.Default, stream) { x ->
-                    if (probe != null) probe(app, x) else AerialCache.isFullyCached(app, x.id)
+                    if (probe != null) probe(app, x) else AerialCache.isFullyCached(app, x.cacheKey)
                 } ?: return@runCatching null
                 remember(app, recent, a.id)
                 AerialCache.get(app)   // made here, off the main thread, before play() needs it
@@ -218,7 +221,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
             val p = player ?: build().also { player = it }
             current = a
             idle = false
-            val item = MediaItem.Builder().setUri(a.url).setCustomCacheKey(a.id).build()
+            val item = MediaItem.Builder().setUri(a.url).setCustomCacheKey(a.cacheKey).build()
             p.setMediaSource(ProgressiveMediaSource.Factory(AerialCache.dataSource(app, stream)).createMediaSource(item))
             p.prepare()
             p.play()
@@ -251,7 +254,10 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
         main.postDelayed(tick, CAPTURE_MS)
     }
 
-    /** Copies the surface into a 960x540 bitmap (the request is on the main thread) and saves it on the frame thread. */
+    /**
+     * Copies the surface into a 1920x1080 bitmap (the request is on the main thread) and saves it on the frame thread.
+     * Full 1080p: the still is what the home shows first, and at 960x540 it looked soft on a 4K TV.
+     */
     private fun capture() {
         if (Build.VERSION.SDK_INT < 24 || !framed || player == null) return
         runCatching {
@@ -271,8 +277,8 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     companion object {
         private const val CAPTURE_MS = 60_000L
-        private const val FRAME_W = 960
-        private const val FRAME_H = 540
+        private const val FRAME_W = 1920
+        private const val FRAME_H = 1080
         private const val PREFS = "aerial"
         private const val RECENT = "recent"
 

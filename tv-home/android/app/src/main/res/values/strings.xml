@@ -60,6 +60,9 @@
     <string name="set_people_edit">Edit from your phone</string>
     <string name="set_wake">Open Couch TV when the TV comes on</string>
     <string name="set_updates">Check for updates</string>
+    <string name="set_quality">Video quality</string>
+    <string name="set_quality_1080">1080p</string>
+    <string name="set_quality_4k">4K, uses more memory</string>
     <string name="set_update_install">Update to %1$s</string>
     <string name="set_update_checking">Checking…</string>
     <string name="set_update_downloading">Downloading %1$d%%</string>

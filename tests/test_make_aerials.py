@@ -1,5 +1,6 @@
 """tv-home/tools/make-aerials.py turns Apple's aerial entries.json into the small catalogue the native
-home ships (id, label, category, url). It never carries a video: only addresses."""
+home ships (id, label, category, url, and url4k when Apple has a 4K copy). It never carries a video: only
+addresses."""
 import json
 import subprocess
 import sys
@@ -46,8 +47,9 @@ class MakeAerials(unittest.TestCase):
         r, data = run(ENTRIES)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([e["id"] for e in data], ["A-SPACE", "B-CITY"])
-        for e in data:
-            self.assertEqual(list(e), ["id", "label", "category", "url"])
+        by = {e["id"]: e for e in data}
+        self.assertEqual(list(by["A-SPACE"]), ["id", "label", "category", "url"])
+        self.assertEqual(list(by["B-CITY"]), ["id", "label", "category", "url", "url4k"])
 
     def test_skips_the_asset_without_the_h264_url(self):
         _, data = run(ENTRIES)
@@ -60,6 +62,7 @@ class MakeAerials(unittest.TestCase):
         self.assertEqual(by["B-CITY"]["label"], "Hong Kong")
         self.assertEqual(by["A-SPACE"]["category"], "space")
         self.assertEqual(by["B-CITY"]["url"], "https://sylvan.apple.com/Videos/hk.mov")
+        self.assertEqual(by["B-CITY"]["url4k"], "https://sylvan.apple.com/Videos/hk4k.mov")
 
     def test_category_from_localized_name_key(self):
         entries = {"assets": [{

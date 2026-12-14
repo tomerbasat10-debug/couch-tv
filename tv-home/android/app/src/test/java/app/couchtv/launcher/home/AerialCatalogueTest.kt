@@ -34,6 +34,19 @@ class AerialCatalogueTest {
         val liwa = list.first { it.id == "001C94AE-2BA4-4E77-A202-F7DE60E8B1C8" }
         assertEquals("Liwa", liwa.label)
         assertEquals("nature", liwa.category)
+        assertTrue(liwa.url, liwa.url.endsWith("_2K_AVC.mov"))
+        assertTrue(liwa.url4k ?: "none", liwa.url4k?.startsWith("https://sylvan.apple.com/") == true && liwa.url4k!!.endsWith("_4K_HEVC.mov"))
+    }
+
+    @Test fun fourKIsTheOtherCopyWithItsOwnCacheKey() {
+        val x = AerialCatalogue.parse(
+            """[{"id":"x","label":"L","category":"c","url":"https://s.apple.com/a_2K.mov","url4k":"https://s.apple.com/a_4K.mov"},
+               {"id":"y","label":"L","category":"c","url":"https://s.apple.com/b_2K.mov","url4k":"http://s.apple.com/b_4K.mov"}]""")
+        assertEquals("https://s.apple.com/a_2K.mov", x[0].at(false).url)
+        assertEquals("https://s.apple.com/a_4K.mov", x[0].at(true).url)
+        assertTrue(x[0].at(true).cacheKey != x[0].at(false).cacheKey)
+        assertEquals(null, x[1].url4k)                                // not https: left out
+        assertEquals("https://s.apple.com/b_2K.mov", x[1].at(true).url)   // no 4K copy: the 1080p one
     }
 
     @Test fun garbledJsonGivesEmpty() {

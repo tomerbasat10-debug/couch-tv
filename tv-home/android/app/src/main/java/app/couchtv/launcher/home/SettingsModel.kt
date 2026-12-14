@@ -90,8 +90,11 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
     fun page(topic: Topic): List<Row> {
         val h = st
         return when (topic) {
-            Topic.LOOK -> listOf(
+            Topic.LOOK -> listOfNotNull(
                 Row("background", Kind.CHOICE, s(R.string.set_background), bgLabel(shown(h.background))),
+                // only with the aerials on: silk has no video
+                Row("quality", Kind.TOGGLE, s(R.string.set_quality), s(if (h.aerials4k) R.string.set_quality_4k else R.string.set_quality_1080))
+                    .takeIf { shown(h.background) == Background.AERIALS },
                 Row("clock", Kind.TOGGLE, s(R.string.set_clock), s(if (h.clock24) R.string.set_clock_24 else R.string.set_clock_12)),
             )
             Topic.WEATHER -> listOf(
@@ -159,6 +162,7 @@ class SettingsModel(private val c: Context, private val env: SettingsEnv) {
             "tv" -> Nav.Page(Topic.TV)
             "background", "hidden" -> Nav.Sub(rowId)
             "clock" -> write("clock", if (h.clock24) "12h" else "24h")
+            "quality" -> write("aerial_4k", !h.aerials4k)
             "units" -> write("wx_unit", if (h.fahrenheit) "c" else "f")
             "shabbat_mode" -> write("shabbat", !h.shabbat)
             "shabbat_look" -> write("shabbat_look", !h.shabbatLook)
