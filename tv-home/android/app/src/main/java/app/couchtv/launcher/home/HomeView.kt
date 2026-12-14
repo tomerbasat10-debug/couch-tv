@@ -148,7 +148,9 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
         addView(topShade, LayoutParams(LayoutParams.MATCH_PARENT, (18.75f * u).toInt(), Gravity.TOP))
         addView(date, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         addView(clock, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP))
-        corner.addView(cornerTime)
+        // WRAP_CONTENT, not the LinearLayout default MATCH_PARENT: a TextView without it keeps its width on setText (no
+        // requestLayout), so a wider minute ("20:58" to "20:59") broke onto a second line that maxLines = 1 hid ("20:5").
+        corner.addView(cornerTime, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         corner.addView(cornerDate, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (0.5f * u).toInt() })
         corner.addView(cornerPlace, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (0.25f * u).toInt() })
         addView(corner, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT).apply {
