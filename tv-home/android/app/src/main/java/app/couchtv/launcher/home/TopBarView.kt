@@ -150,6 +150,7 @@ class TopBarView(
         runCatching {
             this.lang = lang
             val txt = localized(context, lang)
+            val keepName = if (pop.visibility == View.VISIBLE) names.getOrNull(listIndex) else null
             names = people.distinct()
             kids = kidsPeople
             current = who?.takeIf { it in names } ?: names.firstOrNull()
@@ -185,7 +186,7 @@ class TopBarView(
                 ?: list.indexOfFirst { it.kind == Kind.PERSON && it.key == current }.takeIf { it >= 0 }
                 ?: 0
             if (!listOpen || listRows.isEmpty()) closeList()
-            else listIndex = names.indexOf(current).takeIf { it in listRows.indices } ?: listIndex.coerceIn(0, listRows.size - 1)
+            else listIndex = keepName?.let { n -> names.indexOf(n).takeIf { it in listRows.indices } } ?: listIndex.coerceIn(0, listRows.size - 1)
 
             weatherBox.visibility = if (weather == null) View.GONE else View.VISIBLE
             if (weather != null) {

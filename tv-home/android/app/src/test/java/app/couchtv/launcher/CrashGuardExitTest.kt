@@ -76,9 +76,9 @@ class CrashGuardExitTest {
         assertTrue(CrashGuard.standingAside(c))
     }
 
-    @Test fun anUnknownEndIsNotTreatedAsACrash() {
+    @Test fun anUnknownEndStillCounts() {
         twoUnsettledStarts(ApplicationExitInfo.REASON_UNKNOWN)
-        assertFalse(CrashGuard.standingAside(c))
+        assertTrue(CrashGuard.standingAside(c))
     }
 
     @Test fun noExitRecordOnApi30StillCountsStarts() {

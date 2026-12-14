@@ -32,6 +32,7 @@ class BackgroundViewTest {
     @Before fun offline() {
         AerialPlayer.resetForTest()
         AerialPlayer.executor = java.util.concurrent.Executor { it.run() }
+        AerialPlayer.frameExecutor = java.util.concurrent.Executor { it.run() }   // the cover's decode, in step
         AerialPlayer.online = { false }
         AerialPlayer.cachedProbe = { _, _ -> asked++; false }   // nothing on disk
         last.delete()

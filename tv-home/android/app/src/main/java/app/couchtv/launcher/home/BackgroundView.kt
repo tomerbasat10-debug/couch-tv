@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
@@ -53,7 +55,7 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         addView(dim, full())
         player.onFirstFrame = { fadeStill(); runCatching { onAerial?.invoke(player.currentLabel) } }
         player.onIdle = { stillBack(); runCatching { onAerial?.invoke(null) } }
-        player.onCover = { stillBack() }
+        player.onCover = { frame -> cover(frame) }
     }
 
     /** The place of the aerial now on screen, each time one starts; null when none is (the still, or silk). */
@@ -144,6 +146,35 @@ class BackgroundView(c: Context) : FrameLayout(c) {
         val b = decode(src) ?: return null
         decoded = Decoded(key, b)
         return b
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Between aerials or on an error retry: [frame] is the end of the aerial just copied, shown as it is; without one,
+     * the still, decoded off the main thread (a 1080p JPEG costs a visible stutter there). A queued fade is stopped
+     * first so it cannot hide what covers.
+     */
+    private fun cover(frame: Bitmap?) {
+        fadeGen++
+        still.animate().cancel()
+        if (paused || silk) { frame?.recycle(); return }
+        if (frame != null) {
+            decoded = null
+            still.setImageBitmap(frame)
+            still.alpha = 1f
+            still.visibility = View.VISIBLE
+            stillSource = player.lastFrame()?.let { StillSource.Frame(it) } ?: stillSource
+            return
+        }
+        if (still.visibility == View.VISIBLE && still.alpha == 1f && still.drawable != null) return
+        val silkNow = silk
+        runCatching {
+            AerialPlayer.frameExecutor.execute {
+                runCatching { bitmapFor(stillSource(silkNow)) }
+                mainHandler.post { if (!paused && !player.showing) drawStill() }
+            }
+        }.onFailure { drawStill() }
     }
 
     /** Playback gave up or has nothing to play: the still again, unless it is already fully on screen. */

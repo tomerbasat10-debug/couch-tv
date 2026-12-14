@@ -177,12 +177,10 @@ class MainActivity : Activity() {
         if (renderH in 360 until screenSize.y) {
             // The whole home is laid out and drawn at renderH pixels high in its own hardware layer, and that
             // layer is scaled up to the screen: the page rasterises at the lower size, the GPU only blits it.
-            // Native home uses a child SurfaceView for aerials: a hardware layer on the root punches through
-            // to black on some GPUs, so skip the layer there (density still lowered in attachBaseContext).
             val k = screenSize.y.toFloat() / renderH
             setContentView(root, android.view.ViewGroup.LayoutParams(Math.round(screenSize.x / k), renderH))
             root.pivotX = 0f; root.pivotY = 0f; root.scaleX = k; root.scaleY = k
-            if (!nativeHome) root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         } else setContentView(root)
         hideSystemBars()
         if (nativeHome) {

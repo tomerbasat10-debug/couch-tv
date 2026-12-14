@@ -114,9 +114,11 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
     /**
      * Called on the main thread when the surface may go black for a moment (between aerials, or an error
-     * retry) so the still can cover until the next first frame.
+     * retry) so the still can cover until the next first frame. Between aerials it gets the end frame just copied
+     * (RGB_565, now the caller's), so the gap shows that frame and nothing is decoded on the main thread; null when
+     * there is none (an error, or the copy failed).
      */
-    var onCover: (() -> Unit)? = null
+    var onCover: ((Bitmap?) -> Unit)? = null
 
     internal val hasPlayer: Boolean get() = player != null
 
@@ -136,10 +138,15 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_ENDED && wanted) {
-                capture()   // the end of this aerial, so the still is fresh if nothing follows
-                // Exo clears the surface before the next prepare; keep the still over that gap.
+                // The end of this aerial: saved as the still, and handed to the cover for the gap before the next
+                // one (Exo clears the surface before the next prepare). Dropped if the next aerial is already on
+                // screen, or the player stopped, by the time the copy is back.
+                val g = gen
+                capture { frame ->
+                    if (g == gen && wanted && !framed) runCatching { onCover?.invoke(frame) }.onFailure { frame?.recycle() }
+                    else frame?.recycle()
+                }
                 framed = false
-                runCatching { onCover?.invoke() }
                 chooseNext(gen)
             }
         }
@@ -150,7 +157,7 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
             framed = false
             if (!wanted) return
             if (++errors <= 3) {
-                runCatching { onCover?.invoke() }
+                runCatching { onCover?.invoke(null) }
                 chooseNext(gen)
             } else goIdle()
         }
@@ -195,7 +202,8 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
         framed = false
         idle = false
         errors = 0
-        capturing = false
+        // capturing is left to the copy's own callback (PixelCopy always answers): clearing it here would let a
+        // second 8 MB copy start while the first is still in flight.
         val p = player ?: return
         player = null
         current = null
@@ -272,23 +280,32 @@ class AerialPlayer(c: Context, private val surface: SurfaceView) {
      * Copies the surface into a 1920x1080 bitmap (the request is on the main thread) and saves it on the frame thread.
      * Full 1080p: the still is what the home shows first, and at 960x540 it looked soft on a 4K TV.
      */
-    private fun capture() {
-        if (Build.VERSION.SDK_INT < 24 || !framed || player == null || capturing) return
-        runCatching {
-            val s = surface.holder.surface
-            if (s == null || !s.isValid) return
-            val bmp = Bitmap.createBitmap(FRAME_W, FRAME_H, Bitmap.Config.ARGB_8888)
-            try {
-                capturing = true
-                PixelCopy.request(surface, bmp, { result ->
-                    capturing = false
-                    runCatching { if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) save(bmp, lastFile) }
-                    bmp.recycle()
-                }, frameHandler)
-            } catch (t: Throwable) {
-                capturing = false
+    private fun capture(done: ((Bitmap?) -> Unit)? = null) {
+        // [done], if any, always gets an answer on the main thread: an RGB_565 copy of the saved frame, or null.
+        fun answer(b: Bitmap?) { if (done == null) b?.recycle() else main.post { done(b) } }
+        if (Build.VERSION.SDK_INT < 24 || !framed || player == null || capturing) { answer(null); return }
+        val s = runCatching { surface.holder.surface }.getOrNull()
+        if (s == null || !s.isValid) { answer(null); return }
+        val bmp = runCatching { Bitmap.createBitmap(FRAME_W, FRAME_H, Bitmap.Config.ARGB_8888) }.getOrNull()
+        if (bmp == null) { answer(null); return }
+        try {
+            capturing = true
+            PixelCopy.request(surface, bmp, { result ->
+                var copy: Bitmap? = null
+                runCatching {
+                    if (result == PixelCopy.SUCCESS && !looksBlack(bmp)) {
+                        save(bmp, lastFile)
+                        if (done != null) copy = bmp.copy(Bitmap.Config.RGB_565, false)
+                    }
+                }
                 bmp.recycle()
-            }
+                capturing = false
+                answer(copy)
+            }, frameHandler)
+        } catch (t: Throwable) {
+            capturing = false
+            bmp.recycle()
+            answer(null)
         }
     }
 

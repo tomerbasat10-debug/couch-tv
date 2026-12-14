@@ -157,14 +157,20 @@ class SettingsModelTest {
         assertEquals(null, row())   // silk has no video to choose a quality for
     }
 
-    @Test fun lighterToggles() {
+    @Test fun lighterCyclesAutomaticOnOff() {
         val m = model()
-        assertFalse(HomeSettings.read(ctx).lighter)
+        fun value() = m.page(Topic.LOOK).first { it.id == "lighter" }.value
+        assertEquals(null, HomeSettings.read(ctx).lighterChosen)
+        assertEquals("Automatic", value())            // nobody chose: the web decides
         m.press("lighter")
         assertTrue(HomeSettings.read(ctx).lighter)
         assertEquals(true, stored().getBoolean("lighter"))
         m.press("lighter")
-        assertFalse(HomeSettings.read(ctx).lighter)
+        assertEquals(false, HomeSettings.read(ctx).lighterChosen)
+        assertEquals(false, stored().getBoolean("lighter"))
+        m.press("lighter")
+        assertEquals(null, HomeSettings.read(ctx).lighterChosen)
+        assertFalse(stored().has("lighter"))          // back to Automatic, not a forced Off
     }
 
     @Test fun shabbatToggles() {
