@@ -219,6 +219,17 @@ class BackgroundViewTest {
         assertStillShown(bg)
     }
 
+    /** An error before the fade's first tick: the still must stay opaque, not fade out under the retry. */
+    @Test fun errorBeforeFadeTickKeepsTheStill() {
+        val bg = BackgroundView(ctx)
+        AerialPlayer.executor = Executor { }
+        bg.show(HomeSettings.DEFAULT)
+        bg.player.listener.onRenderedFirstFrame()   // the fade is queued, alpha still 1
+        bg.player.listener.onPlayerError(error)
+        idle(BackgroundView.FADE_MS + 200)
+        assertStillShown(bg)
+    }
+
     /** pause() mid-fade must not let the fade end-action wipe the still after return. */
     @Test fun pauseCancelsFadeStillEndAction() {
         val bg = BackgroundView(ctx)

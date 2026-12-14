@@ -16,6 +16,8 @@ import android.util.Log
  * A start that never settled is struck off again when Android says its process was killed rather than crashed
  * (Android 11+, ApplicationExitInfo: the memory killer, a force-stop): on a 2 GB TV the memory killer ends the home
  * behind an app all the time, and that must never hand the screen to the TV's own home (issue #6).
+ * Below Android 11 there are no exit reasons to tell the two apart, so there unsettled starts are not counted at
+ * all and only uncaught Java exceptions can stand aside: a native crash at start is not caught on API 23–29.
  *
  * Two of either within a few minutes and couch-tv stands aside: the home opens the TV's own home
  * screen instead of itself, and the Home button watch stops bringing couch-tv back, until the

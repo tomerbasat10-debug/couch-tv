@@ -11698,13 +11698,6 @@
     // decided before readConfig(), which may keep things by itself on a first start (Lighter home)
     var freshTv = welcomeFresh();
     readConfig();
-    // Native overlay (?screen=settings|studio|ask|kids|reminders): open that screen only — skip
-    // home chrome, design, phone page, hello/refresh (those belong to the full web home).
-    if (SCREEN) {
-      api.events = function (p) { var q = [KEY ? "token=" + encodeURIComponent(KEY) : "", TV_ID ? "tv=" + TV_ID : ""].filter(Boolean).join("&"); return API + p + (q ? "?" + q : ""); };
-      try { screenOpen(); } catch (e) { try { screenDone(); } catch (e2) {} }
-      return;
-    }
     footballEnabled = HOME.football_scores === true && !!(TV && TV.fotmobScores);
     if (footballEnabled) {
       var scores = document.createElement("aside"); scores.id = "football-scores";

@@ -50,7 +50,8 @@ class FireLauncherAppsTests(unittest.TestCase):
         self.assertIn("com.amazon.venezia", home_data)
         self.assertIn("com.audible.application.firetv", home_data)
         self.assertIn("CATEGORY_LAUNCHER", home_data)
-        self.assertIn("tvhome.order.tv", home_data)
+        build = home_data.split("fun buildAppList", 1)[1]
+        self.assertRegex(build, r'getSharedPreferences\("page"[^)]*\)\.getString\("tvhome\.order\.tv"')
 
     def test_on_tv_queries_known_and_ordered_launcher_apps(self):
         """on-tv Tv.kt queries LEANBACK_LAUNCHER, known Fire apps, and saved order packages."""

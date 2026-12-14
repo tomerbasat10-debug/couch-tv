@@ -184,7 +184,8 @@ class TopBarView(
             focusIndex = restored
                 ?: list.indexOfFirst { it.kind == Kind.PERSON && it.key == current }.takeIf { it >= 0 }
                 ?: 0
-            if (!listOpen) closeList()
+            if (!listOpen || listRows.isEmpty()) closeList()
+            else listIndex = names.indexOf(current).takeIf { it in listRows.indices } ?: listIndex.coerceIn(0, listRows.size - 1)
 
             weatherBox.visibility = if (weather == null) View.GONE else View.VISIBLE
             if (weather != null) {

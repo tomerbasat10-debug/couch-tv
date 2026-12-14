@@ -409,11 +409,12 @@ class HomeView(private val a: MainActivity) : FrameLayout(a) {
     private fun bindDock() {
         val saved = DockPrefs.readOrder(a)
         // Fresh prefs: hide() writes hidden_apps; a stale settings.hidden would put the tile back on loadLocal.
-        val hidden = HomeSettings.read(a).hidden
-        val key = listOf(apps, hidden, saved, settings.language)
+        val fresh = HomeSettings.read(a)
+        val hidden = fresh.hidden
+        val key = listOf(apps, hidden, saved, settings.language, fresh.lighter)
         if (key == dockKey) return
         dockKey = key
-        dock.bind(apps, saved, hidden, lighter = HomeSettings.read(a).lighter)
+        dock.bind(apps, saved, hidden, lighter = fresh.lighter)
     }
 
     private fun bindTop() {

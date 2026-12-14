@@ -213,7 +213,11 @@ BRAND=$("$PY" "$T" shell "getprop ro.product.brand" 2>/dev/null | tr -d '\r' || 
 case "$(printf '%s %s' "$MANU" "$BRAND" | tr '[:upper:]' '[:lower:]')" in
   *tcl*)
     "$PY" "$T" shell "appops set app.couchtv.launcher AUTO_START allow" > /dev/null 2>&1 || true
-    echo "     TCL: AUTO_START allow (survives better across reboots; still open the app once and check Accessibility)"
+    if "$PY" "$T" shell "appops get app.couchtv.launcher AUTO_START" 2>/dev/null | grep -q allow; then
+      echo "     TCL: AUTO_START allow (survives better across reboots; still open the app once and check Accessibility)"
+    else
+      echo "     TCL: could not set AUTO_START here; after a power cut, open couch-tv once and check Accessibility"
+    fi
     ;;
 esac
 # Keep watching with no computer reads Android's Watch Next list, which needs this permission.

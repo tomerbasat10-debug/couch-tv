@@ -148,6 +148,9 @@ class BackgroundView(c: Context) : FrameLayout(c) {
 
     /** Playback gave up or has nothing to play: the still again, unless it is already fully on screen. */
     private fun stillBack() {
+        // A fade that started but has not ticked yet still reads alpha 1: stop it first, or it hides the still.
+        fadeGen++
+        still.animate().cancel()
         if (still.visibility == View.VISIBLE && still.alpha == 1f && still.drawable != null) return
         drawStill()
     }
